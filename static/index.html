@@ -1,0 +1,1641 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IMS – Seismograph Monitor</title>
+  <link rel="icon" type="image/png" href="/static/icon.png" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            poppins: ["Poppins", "sans-serif"],
+            mono: ["JetBrains Mono", "monospace"],
+          },
+          colors: { sidebar: "#1e3a5f" },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script type="module">
+    import * as SPJS from "/static/seisplotjs_3.2.1_standalone.mjs";
+    window.__SPJS__ = SPJS;
+    window.dispatchEvent(new Event("spjs-ready"));
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: "Poppins", sans-serif; overflow: hidden; height: 100vh; background: #f8fafc; }
+    .mono { font-family: "JetBrains Mono", monospace; }
+    @keyframes blink { 0%,100%{opacity:1}50%{opacity:.3} }
+    @keyframes flash { 0%,100%{opacity:1}50%{opacity:.4} }
+    .blink { animation: blink 1.6s infinite; }
+    .blink-fast { animation: flash .5s infinite; }
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 99px; }
+    .page-area { height: calc(100vh - 57px); overflow-y: auto; padding: 16px; }
+    #sidebar { transition: transform .25s ease; }
+    @media (max-width: 768px) {
+      #sidebar { position:fixed;top:0;left:0;height:100%;z-index:50;transform:translateX(-100%); }
+      #sidebar.open { transform:translateX(0); }
+    }
+    .nav-active { color:#fff!important; background:rgba(59,130,246,.22)!important; border-left-color:#3b82f6!important; }
+    .seisplot-wrap { background:#fff; border-radius:0; overflow:hidden; padding:0; }
+    .seisplot-wrap svg.seismograph { background-color:#fff!important; }
+    .seisplot-wrap svg.seismograph g.allseismographs rect.background { fill:#fff!important; }
+    .seisplot-wrap svg.seismograph g.seismograph path.seispath { stroke-width:1.15px!important; }
+    .seisplot-wrap svg.seismograph g.seismograph text { fill:#334155!important; font-family:"JetBrains Mono",monospace!important; font-size:11px!important; font-weight:500!important; }
+    .seisplot-wrap svg.seismograph line.axis, .seisplot-wrap svg.seismograph path.axis { stroke:#64748b!important; }
+    .seisplot-wrap svg.seismograph line.gridline { stroke:#cbd5e1!important; stroke-dasharray:3,3!important; }
+    .track-header { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:6px 10px; border-bottom:1px solid #e2e8f0; background:#f8fafc; }
+    input[type="range"] { accent-color:#3b82f6; }
+    .raw-scroll { max-height:400px; overflow-y:auto; }
+    .raw-scroll::-webkit-scrollbar { width:4px; }
+    .raw-scroll::-webkit-scrollbar-thumb { background:#e2e8f0; border-radius:99px; }
+    .switch-toast { position:fixed;top:72px;right:18px;z-index:80;min-width:320px;max-width:420px;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;border:1px solid #dbeafe;background:rgba(255,255,255,.96);box-shadow:0 18px 40px rgba(15,23,42,.12);backdrop-filter:blur(10px);animation:toastIn .22s ease-out; }
+    .switch-toast-ok { border-color:#bbf7d0; }
+    .switch-toast-err { border-color:#fecaca; }
+    .switch-pill { width:44px;height:24px;border-radius:999px;position:relative;flex-shrink:0;transition:all .2s ease; }
+    .switch-pill span { position:absolute;top:3px;width:18px;height:18px;border-radius:999px;background:white;box-shadow:0 1px 3px rgba(0,0,0,.18);transition:all .2s ease; }
+    .switch-pill-on { background:#22c55e; }
+    .switch-pill-on span { left:23px; }
+    .switch-pill-off { background:#ef4444; }
+    .switch-pill-off span { left:3px; }
+    @keyframes toastIn { from{opacity:0;transform:translateY(-8px) translateX(10px)}to{opacity:1;transform:translateY(0) translateX(0)} }
+    .seistrack { border-bottom:1px solid #e2e8f0; background:#fff; }
+    .hover-line { position:absolute;top:0;bottom:0;width:1px;background:rgba(37,99,235,.22);pointer-events:none; }
+    .hover-tooltip { position:absolute;pointer-events:none;background:rgba(255,255,255,.96);border:1px solid #dbeafe;border-radius:12px;box-shadow:0 10px 28px rgba(15,23,42,.12);padding:8px 10px;min-width:190px;font-family:"JetBrains Mono",monospace;color:#0f172a;z-index:5; }
+    .stat-card { background:#fff;border-radius:12px;border:1px solid #e2e8f0;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.04);border-top:2px solid; }
+  </style>
+</head>
+<body>
+<div id="app" class="flex h-screen overflow-hidden">
+  <!-- Sidebar -->
+  <aside id="sidebar" class="w-60 min-w-[240px] bg-sidebar flex flex-col shadow-xl z-50">
+    <div class="px-5 py-6 border-b border-white/10">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 bg-blue-500 rounded-xl flex items-center justify-center text-xl">🌐</div>
+        <span class="text-white font-bold text-xl tracking-wide">IMS</span>
+      </div>
+      <p class="text-white/40 text-[10px] mt-2 leading-relaxed">Intensity Monitoring System<br>Raspberry Pi 4B · ADXL345 2G</p>
+    </div>
+    <nav class="flex-1 py-4 overflow-y-auto">
+      <p class="px-5 text-[9px] font-semibold tracking-widest text-white/30 uppercase mb-1">Menu</p>
+      <button onclick="setPage('live')" id="nav-live" class="nav-btn w-full flex items-center gap-3 px-5 py-3 text-[13px] font-medium text-white/60 border-l-[3px] border-transparent hover:bg-white/5 hover:text-white transition-all">
+        <span class="text-lg">📡</span><span>Live Waveform</span>
+      </button>
+      <button onclick="setPage('wavedata')" id="nav-wavedata" class="nav-btn w-full flex items-center gap-3 px-5 py-3 text-[13px] font-medium text-white/60 border-l-[3px] border-transparent hover:bg-white/5 hover:text-white transition-all">
+        <span class="text-lg">📂</span><span>Waveform Data</span>
+      </button>
+      <button onclick="setPage('events')" id="nav-events" class="nav-btn w-full flex items-center gap-3 px-5 py-3 text-[13px] font-medium text-white/60 border-l-[3px] border-transparent hover:bg-white/5 hover:text-white transition-all">
+        <span class="text-lg">⚡</span><span>Event List</span>
+      </button>
+      <button onclick="setPage('config')" id="nav-config" class="nav-btn w-full flex items-center gap-3 px-5 py-3 text-[13px] font-medium text-white/60 border-l-[3px] border-transparent hover:bg-white/5 hover:text-white transition-all">
+        <span class="text-lg">⚙️</span><span>Konfigurasi</span>
+      </button>
+    </nav>
+    <div class="px-5 py-4 border-t border-white/10 space-y-3">
+      <div class="bg-white/5 rounded-xl p-3">
+        <div class="flex items-center justify-between">
+          <span class="text-white/40 text-[10px]">Status</span>
+          <span id="hw-badge" class="text-[10px] font-semibold text-amber-300">SIMULASI</span>
+        </div>
+        <p class="mono text-white text-[11px] mt-2">Uptime: <span id="sidebar-uptime">—</span></p>
+        <p class="mono text-white/60 text-[10px] mt-1">File: <span id="sidebar-file">—</span></p>
+      </div>
+      <div id="gempa-sidebar" class="hidden bg-red-500/10 border border-red-400/30 rounded-xl p-3 blink-fast">
+        <p class="text-red-200 text-[11px] font-semibold">⚠ Gempa Terdeteksi</p>
+        <p id="gempa-sidebar-txt" class="mono text-red-100 text-[10px] mt-1">—</p>
+      </div>
+      <button onclick="doShutdown()" class="w-full py-2.5 rounded-xl bg-white/10 hover:bg-red-500/20 text-white text-[12px] font-semibold transition-all">⏻ Shutdown Raspberry Pi</button>
+    </div>
+  </aside>
+
+  <!-- Overlay mobile -->
+  <div id="overlay" onclick="setSideOpen(false)" class="hidden fixed inset-0 bg-black/40 z-40 md:hidden"></div>
+
+  <!-- Main -->
+  <div class="flex-1 flex flex-col overflow-hidden">
+    <!-- Header -->
+    <header class="bg-white border-b border-slate-200 px-5 py-3 flex items-center justify-between shadow-sm flex-shrink-0 h-[57px]">
+      <div class="flex items-center gap-3">
+        <button onclick="setSideOpen(true)" class="md:hidden w-8 h-8 flex items-center justify-center rounded-lg bg-slate-100 text-slate-600">☰</button>
+        <span id="page-title" class="font-semibold text-slate-800 text-[15px]">Live Waveform</span>
+      </div>
+      <div class="flex items-center gap-3">
+        <div id="mqtt-badge" class="px-3 py-1 rounded-full text-[11px] font-semibold border text-slate-600 bg-slate-50 border-slate-200">MQTT Tidak Tersedia</div>
+        <div id="telegram-badge" class="px-3 py-1 rounded-full text-[11px] font-semibold border text-amber-700 bg-amber-50 border-amber-200">Telegram Belum Siap</div>
+        <div id="gempa-header-badge" class="hidden px-3 py-1 rounded-full text-[11px] font-semibold text-red-600 bg-red-50 border border-red-200 blink-fast">⚠ Gempa Terdeteksi</div>
+        <span id="clock" class="mono text-[13px] font-medium text-blue-600">00:00:00</span>
+      </div>
+    </header>
+
+    <!-- Toast -->
+    <div id="toast-wrap"></div>
+
+    <!-- Pages -->
+    <div id="page-live" class="page-area space-y-3" style="display:block"></div>
+    <div id="page-wavedata" class="page-area space-y-4" style="display:none"></div>
+    <div id="page-events" class="page-area space-y-4" style="display:none"></div>
+    <div id="page-config" class="page-area" style="display:none"></div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// CONSTANTS
+// ============================================================
+const SRATE = 100, WIN_SEC = 30, NETWORK = "IMS", STATION = "RASP1", LOCATION = "00";
+const ACC_CHANNELS = [
+  {field:"x",code:"HHX",color:"#4f8ef7",label:"X",unit:"g",kind:"acc"},
+  {field:"y",code:"HHY",color:"#2dd4bf",label:"Y",unit:"g",kind:"acc"},
+  {field:"z",code:"HHZ",color:"#f43f5e",label:"Z",unit:"g",kind:"acc"},
+];
+const VEL_CHANNELS = [
+  {field:"vx",code:"HVX",color:"#2563eb",label:"Vx",unit:"cm/s",kind:"vel"},
+  {field:"vy",code:"HVY",color:"#059669",label:"Vy",unit:"cm/s",kind:"vel"},
+  {field:"vz",code:"HVZ",color:"#dc2626",label:"Vz",unit:"cm/s",kind:"vel"},
+];
+const MMI_REF = [
+  {mmi:"I",label:"Tidak Terasa",sub:"Tidak ada kerusakan",pga:"< 0.0017 g",pgv:"< 0.1 cm/s",bg:"#ecfdf5",fg:"#166534"},
+  {mmi:"II–III",label:"Lemah",sub:"Dirasakan sebagian orang",pga:"0.0017–0.014 g",pgv:"0.1–1.1 cm/s",bg:"#dcfce7",fg:"#166534"},
+  {mmi:"IV",label:"Ringan",sub:"Getaran jelas",pga:"0.014–0.039 g",pgv:"1.1–3.4 cm/s",bg:"#fef9c3",fg:"#854d0e"},
+  {mmi:"V",label:"Sedang",sub:"Benda ringan bergeser",pga:"0.039–0.092 g",pgv:"3.4–8.1 cm/s",bg:"#fef3c7",fg:"#854d0e"},
+  {mmi:"VI",label:"Kuat",sub:"Kerusakan ringan",pga:"0.092–0.18 g",pgv:"8.1–16 cm/s",bg:"#fde68a",fg:"#854d0e"},
+  {mmi:"VII",label:"Sangat Kuat",sub:"Kerusakan sedang",pga:"0.18–0.34 g",pgv:"16–31 cm/s",bg:"#fde68a",fg:"#854d0e"},
+  {mmi:"VIII",label:"Parah",sub:"Kerusakan sedang/berat",pga:"0.34–0.65 g",pgv:"31–60 cm/s",bg:"#fee2e2",fg:"#991b1b"},
+  {mmi:"IX",label:"Sangat Parah",sub:"Kerusakan berat",pga:"0.65–1.24 g",pgv:"60–118 cm/s",bg:"#fecaca",fg:"#991b1b"},
+  {mmi:"X+",label:"Ekstrem",sub:"Kerusakan sangat berat",pga:"> 1.24 g",pgv:"> 118 cm/s",bg:"#fecaca",fg:"#991b1b"},
+];
+
+// ============================================================
+// STATE
+// ============================================================
+let currentPage = "live";
+let liveData = [];
+let appStatus = {};
+let appCfg = {wsta:0.5,wlta:5.0,thres_on:3.0,thres_off:1.5,latitude:-6.2,longitude:106.816666};
+let gempaAlertActive = false, gempaAlertInfo = {};
+let mqttStatus = {enabled:false,connected:false,available:false};
+let telegramStatus = {connected:false};
+let sideOpen = false;
+
+// Seismograph graph refs: {live_HHX: graph, ...}
+const graphRefs = {};
+
+// ============================================================
+// HELPERS
+// ============================================================
+function fv(v, d=6) {
+  if (v===null||v===undefined||isNaN(Number(v))) return "–";
+  return Number(v).toFixed(d);
+}
+function iv(v) {
+  if (v===null||v===undefined||isNaN(Number(v))) return "–";
+  return Math.round(Number(v)).toLocaleString("id-ID");
+}
+function mmiRef(mmi) {
+  const v = Number(mmi||0);
+  if (v<=1) return MMI_REF[0];
+  if (v<=3) return MMI_REF[1];
+  if (v===4) return MMI_REF[2];
+  if (v===5) return MMI_REF[3];
+  if (v===6) return MMI_REF[4];
+  if (v===7) return MMI_REF[5];
+  if (v===8) return MMI_REF[6];
+  if (v===9) return MMI_REF[7];
+  return MMI_REF[8];
+}
+function mmiCardColor(mmi) {
+  const v = Number(mmi||0);
+  return v>=8?"red":v>=4?"amber":"green";
+}
+function normalizeRows(rows, fallbackDate="") {
+  return (rows||[]).map((r,idx)=>({
+    i:r.i??idx+1, tanggal:r.tanggal||fallbackDate||"",
+    waktu:r.waktu||r.t||"00:00:00.00", t:r.t||r.waktu||"00:00:00.00",
+    x:Number(r.x??r.X_g??0), y:Number(r.y??r.Y_g??0), z:Number(r.z??r.Z_g??0),
+    vx:Number(r.vx??r.VX_cm_s??0), vy:Number(r.vy??r.VY_cm_s??0), vz:Number(r.vz??r.VZ_cm_s??0),
+    pgv:Number(r.pgv??r.PGV_cm_s??0),
+    raw_x:r.raw_x??r.rawX??r.RAW_X??null, raw_y:r.raw_y??r.rawY??r.RAW_Y??null, raw_z:r.raw_z??r.rawZ??r.RAW_Z??null,
+    stalta:Number(r.stalta??0), pga:Number(r.pga??r.pga_g??0),
+    mmi:Number(r.mmi??0), mmi_label:r.mmi_label||"",
+    mmi_pga:r.mmi_pga??null, mmi_pgv:r.mmi_pgv??null,
+    sta_value:r.sta_value??null, lta_value:r.lta_value??null,
+    latitude:r.latitude??null, longitude:r.longitude??null, location:r.location??null
+  }));
+}
+function combineDateTimeLabel(row) {
+  if (!row) return "–";
+  return `${row.tanggal?row.tanggal+" ":""}${row.waktu||row.t||"–"}`.trim();
+}
+function getVisibleRows(rows, limitSeconds=null) {
+  if (!rows||!rows.length) return [];
+  const maxPts = limitSeconds?limitSeconds*SRATE:null;
+  return maxPts&&rows.length>maxPts?rows.slice(-maxPts):rows;
+}
+function getTimeMeta(rows) {
+  if (!rows||!rows.length) {
+    return {start:"–",end:"–",rtc:"–",date:"–",rtc_start:"–",rtc_end:"–"};
+  }
+  const first=rows[0], last=rows[rows.length-1];
+  const startTxt=first.waktu||first.t||"–";
+  const endTxt=last.waktu||last.t||"–";
+  return {
+    start:startTxt,
+    end:endTxt,
+    rtc:combineDateTimeLabel(last),
+    rtc_start:combineDateTimeLabel(first),
+    rtc_end:combineDateTimeLabel(last),
+    date:last.tanggal||first.tanggal||"–"
+  };
+}
+function computeSeriesStats(values, decimals=6) {
+  const nums=(values||[]).map(v=>Number(v)).filter(v=>isFinite(v));
+  if (!nums.length) return null;
+  const sorted=[...nums].sort((a,b)=>a-b);
+  const mean=nums.reduce((a,b)=>a+b,0)/nums.length;
+  const mid=Math.floor(sorted.length/2);
+  const median=sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2;
+  const variance=nums.reduce((a,v)=>a+Math.pow(v-mean,2),0)/nums.length;
+  const counts=new Map(); let mode=null,modeCount=1;
+  nums.forEach(v=>{const k=Number(v).toFixed(decimals);const n=(counts.get(k)||0)+1;counts.set(k,n);if(n>modeCount){modeCount=n;mode=Number(k);}});
+  return {n:nums.length,min:Math.min(...nums),max:Math.max(...nums),mean,median,mode,modeCount,std:Math.sqrt(variance),last:nums[nums.length-1]};
+}
+
+function parseTimeParts(timeStr="00:00:00.00") {
+  const [hh="0",mm="0",rest="0.00"]=String(timeStr).split(":");
+  const [ss="0",frac="0"]=String(rest).split(".");
+  return {hh:parseInt(hh,10)||0,mm:parseInt(mm,10)||0,ss:parseInt(ss,10)||0,ms:parseInt(String(frac).padEnd(3,"0").slice(0,3),10)||0};
+}
+function parseDateTimeToLuxon(dateStr, timeStr) {
+  const spjs=window.__SPJS__;
+  const d=new Date();
+  if (dateStr&&/^\d{4}-\d{2}-\d{2}$/.test(dateStr)){
+    const [y,m,day]=dateStr.split("-").map(n=>parseInt(n,10));
+    d.setFullYear(y,(m||1)-1,day||1);
+  }
+  const p=parseTimeParts(timeStr);
+  d.setHours(p.hh,p.mm,p.ss,p.ms);
+  return spjs.luxon.DateTime.fromJSDate(d);
+}
+
+// ============================================================
+// NAVIGATION
+// ============================================================
+const PAGE_TITLES = {live:"Live Waveform",wavedata:"Waveform Data",events:"Event List",config:"Konfigurasi"};
+
+function setPage(page) {
+  currentPage = page;
+  document.getElementById("page-title").textContent = PAGE_TITLES[page]||page;
+  ["live","wavedata","events","config"].forEach(p=>{
+    document.getElementById("page-"+p).style.display = p===page?"block":"none";
+    const btn=document.getElementById("nav-"+p);
+    if(btn){ btn.classList.toggle("nav-active",p===page); }
+  });
+  if (page==="wavedata") renderWavedata();
+  if (page==="events") renderEvents();
+  if (page==="config") renderConfig();
+  setSideOpen(false);
+}
+
+function setSideOpen(open) {
+  sideOpen=open;
+  const sb=document.getElementById("sidebar");
+  const ov=document.getElementById("overlay");
+  sb.classList.toggle("open",open);
+  ov.classList.toggle("hidden",!open);
+}
+
+// ============================================================
+// CLOCK
+// ============================================================
+setInterval(()=>{
+  const n=new Date();
+  document.getElementById("clock").textContent=[n.getHours(),n.getMinutes(),n.getSeconds()].map(v=>String(v).padStart(2,"0")).join(":");
+},1000);
+
+// ============================================================
+// TOAST
+// ============================================================
+let toastTimer=null;
+function showToast(type,msg) {
+  const ok=type==="ok";
+  const tw=document.getElementById("toast-wrap");
+  tw.innerHTML=`<div class="switch-toast ${ok?"switch-toast-ok":"switch-toast-err"}">
+    <div class="switch-pill ${ok?"switch-pill-on":"switch-pill-off"}"><span></span></div>
+    <div class="min-w-0">
+      <div class="text-[12px] font-semibold text-slate-800">${ok?"Update konfigurasi":"Update gagal"}</div>
+      <div class="text-[11px] mt-0.5 ${ok?"text-emerald-700":"text-red-700"}">${msg}</div>
+    </div>
+  </div>`;
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>{tw.innerHTML="";},3600);
+}
+
+// ============================================================
+// SEISPLOTJS GRAPH BUILDER
+// ============================================================
+function buildSeismogram(dataArr, field, sampleRate, channelCode, baseDate="") {
+  const spjs=window.__SPJS__;
+  if (!dataArr||!dataArr.length) return null;
+  try {
+    const first=dataArr[0];
+    const startTime=parseDateTimeToLuxon(first.tanggal||baseDate,first.waktu);
+    const vals=new Float32Array(dataArr.map(d=>Number(d[field])||0));
+    return spjs.seismogram.Seismogram.fromContiguousData(vals,sampleRate,startTime);
+  } catch(e){ console.warn("buildSeismogram error:",e); return null; }
+}
+
+function createSeisplotGraph(container, channel, color, height=138) {
+  const spjs=window.__SPJS__;
+  try {
+    const config=new spjs.seismographconfig.SeismographConfig();
+    config.backgroundColor="#ffffff"; config.margin.top=8; config.margin.right=12;
+    config.margin.bottom=36; config.margin.left=74; config.lineColors=[color];
+    config.lineWidth=1.05; config.gridLineStyle="3,3"; config.gridLineColor="#dbe4ee";
+    config.labelFont="11px 'JetBrains Mono', monospace"; config.axisFont="11px 'JetBrains Mono', monospace";
+    config.axisColor="#475569"; config.labelColor="#0f172a"; config.showTitle=false;
+    config.isYAxisNice=true; config.isRelativeTime=false; config.xGridLines=true; config.yGridLines=true;
+    config.wheelZoom=true; config.xLabel="Waktu RTC"; config.yLabel="Amplitudo"; config.ySublabel=channel.unit||"g";
+    config.timeFormat=(date)=>{
+      try{return spjs.luxon.DateTime.fromJSDate(date).toFormat("HH:mm:ss");}
+      catch(_){const d=new Date(date);const p=v=>String(v).padStart(2,"0");return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;}
+    };
+    const nowTime=spjs.luxon.DateTime.now().minus({seconds:30});
+    const emptyData=new Float32Array(3000).fill(0);
+    const emptySeis=spjs.seismogram.Seismogram.fromContiguousData(emptyData,SRATE,nowTime);
+    const emptySdd=spjs.seismogram.SeismogramDisplayData.fromSeismogram(emptySeis);
+    const graph=new spjs.seismograph.Seismograph([emptySdd],config);
+    graph.style.display="block"; graph.style.width="100%"; graph.style.height=height+"px";
+    container.innerHTML=""; container.appendChild(graph);
+    if (typeof graph.draw==="function") graph.draw();
+    return graph;
+  } catch(e){ console.warn("Seismograph init error:",e); return null; }
+}
+
+function updateSeisplotGraph(graph, rows, channel, baseDate="") {
+  if (!graph||!rows||!rows.length) return;
+  const spjs=window.__SPJS__;
+  try {
+    const seis=buildSeismogram(rows,channel.field,SRATE,channel.code,baseDate);
+    if (!seis) return;
+    const sdd=spjs.seismogram.SeismogramDisplayData.fromSeismogram(seis);
+    graph.seisData=[sdd];
+    if (typeof graph.draw==="function") graph.draw();
+  } catch(e){ console.warn("Seismograph update error:",e); }
+}
+
+// ============================================================
+// TRACK COMPONENT (returns HTML + registers hover)
+// ============================================================
+function makeTrackHTML(id, channel, color, rows, timeMeta) {
+  const peakValue = rows.reduce((mx,row)=>Math.max(mx,Math.abs(Number(row[channel.field]??0))),0);
+  return `<div class="seistrack" id="track-${id}">
+    <div class="track-header">
+      <span style="font-family:'JetBrains Mono',monospace;font-size:10px;color:${color};font-weight:700">${NETWORK}.${STATION}.${LOCATION}.${channel.code}</span>
+      <span style="font-family:'JetBrains Mono',monospace;font-size:10px;color:#334155">Peak ${channel.label} = ${fv(peakValue,6)} ${channel.unit||"g"}</span>
+    </div>
+    <div id="seisplot-${id}" style="position:relative;background:#fff">
+      <div id="seisdiv-${id}" class="seisplot-wrap" style="height:140px;width:100%;background:#fff"></div>
+      <div id="hover-line-${id}" class="hover-line" style="display:none"></div>
+      <div id="hover-tip-${id}" class="hover-tooltip" style="display:none"></div>
+    </div>
+    <div style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:7px 12px;font-family:'JetBrains Mono',monospace;font-size:11px;color:#334155;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <span id="track-${id}-start"><strong>Mulai:</strong> ${timeMeta.start}</span>
+      <span id="track-${id}-end"><strong>Akhir:</strong> ${timeMeta.end}</span>
+      <span id="track-${id}-rtc-start"><strong>RTC awal:</strong> ${timeMeta.rtc_start||timeMeta.start}</span>
+      <span id="track-${id}-rtc-end"><strong>RTC akhir:</strong> ${timeMeta.rtc_end||timeMeta.rtc}</span>
+    </div>
+  </div>`;
+}
+
+function attachHover(id, channel, rows, color) {
+  const wrap=document.getElementById("seisplot-"+id);
+  const line=document.getElementById("hover-line-"+id);
+  const tip=document.getElementById("hover-tip-"+id);
+  if (!wrap||!line||!tip) return;
+
+  wrap.__hoverRows = Array.isArray(rows) ? rows : [];
+  wrap.__hoverChannel = channel;
+  wrap.__hoverColor = color;
+
+  if (wrap.dataset.hoverBound === "1") return;
+  wrap.dataset.hoverBound = "1";
+
+  const margins={top:8,right:12,bottom:36,left:74};
+  wrap.addEventListener("mousemove",ev=>{
+    const currentRows = Array.isArray(wrap.__hoverRows) ? wrap.__hoverRows : [];
+    const currentChannel = wrap.__hoverChannel || channel;
+    const currentColor = wrap.__hoverColor || color;
+    if (!currentRows.length){line.style.display="none";tip.style.display="none";return;}
+    const rect=wrap.getBoundingClientRect();
+    const headerH=30, footerH=32;
+    const y=ev.clientY-rect.top;
+    if (y<headerH||y>rect.height-footerH){line.style.display="none";tip.style.display="none";return;}
+    const usableW=Math.max(1,rect.width-margins.left-margins.right);
+    const relX=ev.clientX-rect.left-margins.left;
+    const clampedX=Math.max(margins.left,Math.min(rect.width-margins.right,ev.clientX-rect.left));
+    const ratio=Math.max(0,Math.min(1,relX/usableW));
+    const idx=Math.max(0,Math.min(currentRows.length-1,Math.round(ratio*(currentRows.length-1))));
+    const row=currentRows[idx];
+    const amp=Number(row?.[currentChannel.field]??0);
+    const tooltipLeft=Math.min(Math.max(clampedX+14,10),Math.max(10,rect.width-230));
+    line.style.display="block"; line.style.left=clampedX+"px";
+    tip.style.display="block"; tip.style.left=tooltipLeft+"px"; tip.style.top="8px";
+    tip.innerHTML=`<div style="font-size:10px;color:#64748b;margin-bottom:4px">Cursor / sampel terdekat</div>
+      <div style="font-size:14px;font-weight:700;color:${currentColor}">${fv(amp,6)} ${currentChannel.unit||"g"}</div>
+      <div style="font-size:10px;color:#334155;margin-top:4px">${combineDateTimeLabel(row)}</div>
+      <div style="font-size:10px;color:#94a3b8;margin-top:2px">Index: ${idx+1}</div>`;
+  });
+  wrap.addEventListener("mouseleave",()=>{line.style.display="none";tip.style.display="none";});
+}
+
+// ============================================================
+// STAT CARD HELPERS
+// ============================================================
+function statCardHTML(label,value,unit,color="blue") {
+  const borders={blue:"#3b82f6",green:"#10b981",amber:"#f59e0b",purple:"#8b5cf6",red:"#ef4444"};
+  const valColors={blue:"#1e293b",green:"#059669",amber:"#1e293b",purple:"#7c3aed",red:"#ef4444"};
+  return `<div class="stat-card" style="border-top-color:${borders[color]||borders.blue}">
+    <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">${label}</p>
+    <p class="mono text-2xl font-bold mt-1" style="color:${valColors[color]||valColors.blue}">${value}</p>
+    <p class="text-[10px] text-slate-400 mt-1">${unit}</p>
+  </div>`;
+}
+
+function statMiniHTML(label,value,sub,color="#334155") {
+  return `<div class="bg-slate-50 rounded-lg border border-slate-200 px-3 py-2">
+    <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">${label}</p>
+    <p class="mono text-[16px] font-bold mt-1" style="color:${color}">${value}</p>
+    <p class="mono text-[10px] text-slate-500 mt-1">${sub}</p>
+  </div>`;
+}
+
+function staltaBarHTML(value, thres) {
+  const pct=Math.min((value/8)*100,100);
+  const col=value>=thres?"bg-red-400":value>=1.5?"bg-amber-400":"bg-emerald-400";
+  const tcol=value>=thres?"text-red-500":"text-blue-600";
+  return `<div class="bg-white rounded-xl border border-slate-200 p-3 shadow-sm">
+    <div class="flex items-center justify-between mb-1.5">
+      <p class="text-[11px] font-semibold text-slate-600">STA/LTA Monitor</p>
+      <span class="mono text-[11px] font-medium ${tcol}">${Number(value||0).toFixed(3)}</span>
+    </div>
+    <div class="h-2 bg-slate-100 rounded-full overflow-hidden">
+      <div class="${col} h-full rounded-full transition-all duration-200" style="width:${pct}%"></div>
+    </div>
+    <div class="flex justify-between mt-1 mono text-[9px] text-slate-400">
+      <span>0</span><span>Threshold ON: ${thres}</span><span>Max 8.0</span>
+    </div>
+  </div>`;
+}
+
+// ============================================================
+// AXIS STATS TABLE
+// ============================================================
+function axisStatsTableHTML(rows) {
+  const axisMap=[
+    {key:"x",rawKey:"raw_x",label:"X",color:"#2563eb"},
+    {key:"y",rawKey:"raw_y",label:"Y",color:"#0f766e"},
+    {key:"z",rawKey:"raw_z",label:"Z",color:"#dc2626"},
+  ];
+  const summaries=axisMap.map(axis=>({
+    ...axis,
+    g:computeSeriesStats(rows.map(r=>r[axis.key])),
+    raw:computeSeriesStats(rows.map(r=>r[axis.rawKey]),0),
+  }));
+  const hasRaw=summaries.some(s=>s.raw&&s.raw.n>0);
+
+  const miniCards=summaries.map(s=>statMiniHTML(`Sumbu ${s.label}`,s.g?`${fv(s.g.last)} g`:"–",s.raw&&s.raw.n?`RAW ${iv(s.raw.last)} LSB`:"RAW belum tersedia",s.color)).join("");
+  const statRows=summaries.map(s=>`<tr class="border-b border-slate-100">
+    <td class="px-3 py-2 mono font-semibold" style="color:${s.color}">${s.label}</td>
+    <td class="px-3 py-2 mono text-right">${s.g?fv(s.g.last):"–"}</td>
+    <td class="px-3 py-2 mono text-right">${s.g?fv(s.g.mean):"–"}</td>
+    <td class="px-3 py-2 mono text-right">${s.g?fv(s.g.median):"–"}</td>
+    <td class="px-3 py-2 mono text-right">${s.g&&s.g.mode!==null?fv(s.g.mode):"–"}</td>
+    <td class="px-3 py-2 mono text-right">${s.g?fv(s.g.std):"–"}</td>
+    <td class="px-3 py-2 mono text-right">${s.g?fv(s.g.min):"–"}</td>
+    <td class="px-3 py-2 mono text-right">${s.g?fv(s.g.max):"–"}</td>
+    <td class="px-3 py-2 mono text-right">${s.g?iv(s.g.n):"–"}</td>
+  </tr>`).join("");
+
+  const rawRows=hasRaw?summaries.map(s=>`<tr class="border-b border-slate-100">
+    <td class="px-3 py-2 mono font-semibold" style="color:${s.color}">${s.label}</td>
+    <td class="px-3 py-2 mono text-right">${s.raw?iv(s.raw.last):"–"}</td>
+    <td class="px-3 py-2 mono text-right">${s.raw?iv(s.raw.mean):"–"}</td>
+    <td class="px-3 py-2 mono text-right">${s.raw?iv(s.raw.median):"–"}</td>
+    <td class="px-3 py-2 mono text-right">${s.raw&&s.raw.mode!==null?iv(s.raw.mode):"–"}</td>
+    <td class="px-3 py-2 mono text-right">${s.raw?fv(s.raw.std,3):"–"}</td>
+    <td class="px-3 py-2 mono text-right">${s.raw?iv(s.raw.min):"–"}</td>
+    <td class="px-3 py-2 mono text-right">${s.raw?iv(s.raw.max):"–"}</td>
+    <td class="px-3 py-2 mono text-right">${s.raw?iv(s.raw.n):"–"}</td>
+  </tr>`).join(""):"";
+
+  const heads=["Axis","Last","Mean","Median","Modus","Std Dev","Min","Max","N"].map((h,i)=>`<th class="px-3 py-2 mono text-[10px] font-semibold uppercase tracking-wider text-slate-400 ${i===0?"text-left":"text-right"}">${h}</th>`).join("");
+
+  return `<div class="space-y-3 px-4 pb-4">
+    <div>
+      <p class="text-[12px] font-semibold text-slate-700">Amplitudo Saat Ini</p>
+      <p class="mono text-[10px] text-slate-400 mt-0.5">Nilai sumbu dari data yang sedang ditampilkan pada grafik</p>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">${miniCards}</div>
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+      <div class="px-4 py-2.5 border-b border-slate-100">
+        <p class="text-[12px] font-semibold text-slate-700">Statistik Amplitudo (g)</p>
+        <p class="mono text-[10px] text-slate-400 mt-0.5">Mean, median, modus, standar deviasi, min, max, dan sampel</p>
+      </div>
+      <div class="overflow-x-auto"><table class="w-full text-[11px]">
+        <thead class="bg-slate-50 border-b border-slate-200"><tr>${heads}</tr></thead>
+        <tbody>${statRows}</tbody>
+      </table></div>
+    </div>
+    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+      <div class="px-4 py-2.5 border-b border-slate-100">
+        <p class="text-[12px] font-semibold text-slate-700">Statistik Raw ADC / LSB</p>
+        <p class="mono text-[10px] text-slate-400 mt-0.5">Akan terisi penuh untuk data baru setelah backend mengirim raw_x, raw_y, raw_z</p>
+      </div>
+      ${hasRaw?`<div class="overflow-x-auto"><table class="w-full text-[11px]">
+        <thead class="bg-slate-50 border-b border-slate-200"><tr>${heads}</tr></thead>
+        <tbody>${rawRows}</tbody>
+      </table></div>`:`<div class="px-4 py-3 text-[12px] text-slate-500">File/data yang sedang tampil belum memiliki kolom raw ADC. Grafik dan statistik tetap akurat untuk amplitudo sumbu dalam satuan g.</div>`}
+    </div>
+  </div>`;
+}
+
+// ============================================================
+// WAVEFORM PANEL
+// ============================================================
+function buildWaveformPanel(containerId, rows, title, subtitle, channels, limitSeconds, baseDate, live, showStats) {
+  const shownRows=getVisibleRows(rows, limitSeconds);
+  const timeMeta=getTimeMeta(shownRows);
+  const legendHTML=channels.map(ch=>`<div class="flex items-center gap-1.5">
+    <div class="w-4 h-0.5" style="background:${ch.color}"></div>
+    <span class="mono text-[10px]" style="color:${ch.color}">${ch.code}</span>
+  </div>`).join("");
+  const liveDot=live?`<div class="w-2 h-2 rounded-full bg-emerald-400 blink shadow-[0_0_6px_#34d399] ml-2"></div><span class="mono text-[10px] text-slate-400">LIVE</span>`:"";
+
+  const trackIds=[];
+  const tracksHTML=channels.map(ch=>{
+    const id=`${containerId}_${ch.code}`;
+    trackIds.push({id,ch});
+    return makeTrackHTML(id,ch,ch.color,shownRows,timeMeta);
+  }).join("");
+
+  const container=document.getElementById(containerId);
+  if (!container) return;
+  container.innerHTML=`<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+    <div class="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between flex-wrap gap-2">
+      <div>
+        <p class="text-[13px] font-semibold text-slate-800">${title}</p>
+        <p class="mono text-[10px] text-slate-400 mt-0.5">${subtitle}</p>
+      </div>
+      <div class="flex items-center gap-3 flex-wrap">${legendHTML}${liveDot}</div>
+    </div>
+    <div style="background:#fff">${tracksHTML}
+      <div style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:10px 12px;font-family:'JetBrains Mono',monospace;font-size:11px;color:#334155;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <span id="${containerId}_meta_window"><strong>Window:</strong> ${limitSeconds?limitSeconds+"s":"full"} · <strong>Sample rate:</strong> ${SRATE} Hz</span>
+        <span id="${containerId}_meta_range"><strong>Mulai:</strong> ${timeMeta.start} · <strong>Akhir:</strong> ${timeMeta.end}</span>
+        <span id="${containerId}_meta_rtc"><strong>RTC awal:</strong> ${timeMeta.rtc_start||timeMeta.start} · <strong>RTC akhir:</strong> ${timeMeta.rtc_end||timeMeta.rtc}</span>
+        <span id="${containerId}_meta_count"><strong>Data:</strong> ${shownRows.length.toLocaleString()} sampel</span>
+      </div>
+      <div class="px-4 py-2 border-t border-slate-100 bg-white">
+        <p class="text-[11px] text-slate-500">Interaktif: double-click untuk zoom in, Shift + double-click untuk zoom out, lalu drag kiri/kanan untuk geser tampilan.</p>
+      </div>
+      ${showStats?`<div id="${containerId}_stats"></div>`:""}
+    </div>
+  </div>`;
+
+  // init graphs
+  trackIds.forEach(({id,ch})=>{
+    const div=document.getElementById("seisdiv-"+id);
+    if (!div) return;
+    const g=createSeisplotGraph(div,ch,ch.color,140);
+    graphRefs[id]=g;
+    updateSeisplotGraph(g,shownRows,ch,baseDate);
+    attachHover(id,ch,shownRows,ch.color);
+  });
+
+  if (showStats) {
+    const statsEl=document.getElementById(containerId+"_stats");
+    if (statsEl) statsEl.innerHTML=axisStatsTableHTML(shownRows);
+  }
+}
+
+// ============================================================
+// LIVE PAGE
+// ============================================================
+let livePageBuilt=false;
+const liveUiState={
+  smooth:{pga:0,pgv:0,mmi:0,stalta:0},
+  hasSmooth:false,
+  lastDraw:{}
+};
+
+function smoothLiveMetric(prev,next,{alphaRise=0.42,alphaFall=0.20,min=0,max=Infinity,snapThreshold=5}={}) {
+  const safeNext=Math.min(max,Math.max(min,Number(next||0)));
+  const safePrev=Math.min(max,Math.max(min,Number(prev||0)));
+  // Snap langsung jika lonjakan sangat besar (>snapThreshold× nilai sebelumnya)
+  // Ini memastikan lonjakan gempa tampil seketika di UI, tidak tertahan smoothing
+  if (safeNext > safePrev && snapThreshold > 0 && safePrev > 0 && (safeNext / safePrev) >= snapThreshold) {
+    return safeNext;
+  }
+  const alpha=safeNext>=safePrev?alphaRise:alphaFall;
+  return safePrev + ((safeNext-safePrev)*alpha);
+}
+
+function updateLiveSmooth(last) {
+  if (!liveUiState.hasSmooth) {
+    liveUiState.smooth = {
+      pga:Number(last.pga||0),
+      pgv:Number(last.pgv||Math.hypot(last.vx||0,last.vy||0,last.vz||0)||0),
+      mmi:Number(last.mmi||0),
+      stalta:Number(last.stalta||0),
+    };
+    liveUiState.hasSmooth = true;
+    return {...liveUiState.smooth};
+  }
+
+  // alphaRise tinggi (0.85+) agar lonjakan terlihat hampir instan
+  // snapThreshold: jika nilai baru ≥ N× nilai lama, langsung snap tanpa interpolasi
+  liveUiState.smooth.pga    = smoothLiveMetric(liveUiState.smooth.pga,    Number(last.pga||0),    {alphaRise:0.88, alphaFall:0.28, min:0, snapThreshold:4});
+  liveUiState.smooth.pgv    = smoothLiveMetric(liveUiState.smooth.pgv,    Number(last.pgv||Math.hypot(last.vx||0,last.vy||0,last.vz||0)||0), {alphaRise:0.85, alphaFall:0.25, min:0, snapThreshold:4});
+  liveUiState.smooth.mmi    = smoothLiveMetric(liveUiState.smooth.mmi,    Number(last.mmi||0),    {alphaRise:0.90, alphaFall:0.22, min:0, max:12, snapThreshold:0});
+  liveUiState.smooth.stalta = smoothLiveMetric(liveUiState.smooth.stalta, Number(last.stalta||0), {alphaRise:0.92, alphaFall:0.22, min:0, max:12, snapThreshold:3});
+  return {...liveUiState.smooth};
+}
+
+function ensureLiveCards() {
+  const cards=document.getElementById("live-cards");
+  if (!cards || cards.dataset.ready==="1") return;
+  cards.dataset.ready="1";
+  cards.innerHTML=[
+    ['pga','PGA','g · realtime','blue'],
+    ['pgv','PGV','cm/s · realtime','green'],
+    ['mmi','MMI','Tidak terasa · realtime','green'],
+    ['stalta','STA/LTA',`threshold: ${appCfg?.thres_on||3.0}`,'amber'],
+    ['sensor','Sensor','2g · 100 Hz','purple'],
+  ].map(([key,label,sub,color])=>statCardHTML(label,key==='sensor'?'ADXL345':'0.000000',sub,color)
+      .replace('<div class="stat-card"', `<div id="live-card-${key}" class="stat-card"`)
+      .replace('<p class="mono text-2xl font-bold mt-1"', `<p id="live-card-${key}-value" class="mono text-2xl font-bold mt-1"`)
+      .replace('<p class="text-[10px] text-slate-400 mt-1"', `<p id="live-card-${key}-sub" class="text-[10px] text-slate-400 mt-1"`)).join("");
+}
+
+function setLiveCard(key, value, subtext) {
+  const v=document.getElementById(`live-card-${key}-value`);
+  const s=document.getElementById(`live-card-${key}-sub`);
+  if (v) v.textContent=value;
+  if (s) s.textContent=subtext;
+}
+
+function ensureLiveStaltaShell(thres) {
+  const el=document.getElementById("live-stalta");
+  if (!el || el.dataset.ready==="1") return;
+  el.dataset.ready="1";
+  el.innerHTML=`<div class="bg-white rounded-xl border border-slate-200 p-3 shadow-sm">
+    <div class="flex items-center justify-between mb-1.5">
+      <p class="text-[11px] font-semibold text-slate-600">STA/LTA Monitor</p>
+      <span id="live-stalta-value" class="mono text-[11px] font-medium text-blue-600">0.000</span>
+    </div>
+    <div class="h-2 bg-slate-100 rounded-full overflow-hidden">
+      <div id="live-stalta-bar" class="bg-emerald-400 h-full rounded-full transition-all duration-200" style="width:0%"></div>
+    </div>
+    <div class="flex justify-between mt-1 mono text-[9px] text-slate-400">
+      <span>0</span><span id="live-stalta-thres">Threshold ON: ${thres}</span><span>Max 8.0</span>
+    </div>
+  </div>`;
+}
+
+function updateLiveStalta(value, thres) {
+  ensureLiveStaltaShell(thres);
+  const numVal = Number(value||0);
+  const pct=Math.min((numVal/8)*100,100);
+  const bar=document.getElementById("live-stalta-bar");
+  const val=document.getElementById("live-stalta-value");
+  const th=document.getElementById("live-stalta-thres");
+  const isAlert = numVal >= thres;
+  const isWarn  = numVal >= 1.5;
+  if (val) {
+    val.textContent=numVal.toFixed(3);
+    val.className=`mono text-[11px] font-medium ${isAlert?"text-red-500 font-bold":"text-blue-600"}`;
+  }
+  if (th) th.textContent=`Threshold ON: ${thres}`;
+  if (bar) {
+    // Hapus transition saat di atas threshold agar responsif instan
+    // Pertahankan transisi smooth saat normal/turun agar tidak flickery
+    bar.style.transition = isAlert ? "none" : "width 0.15s ease";
+    bar.style.width=`${pct}%`;
+    bar.className=`h-full rounded-full ${isAlert?"bg-red-500":isWarn?"bg-amber-400":"bg-emerald-400"}`;
+  }
+}
+
+function updateTrackFooters(id, timeMeta) {
+  const startEl=document.getElementById(`track-${id}-start`);
+  const endEl=document.getElementById(`track-${id}-end`);
+  const rtcStartEl=document.getElementById(`track-${id}-rtc-start`);
+  const rtcEndEl=document.getElementById(`track-${id}-rtc-end`);
+  if (startEl) startEl.innerHTML=`<strong>Mulai:</strong> ${timeMeta.start}`;
+  if (endEl) endEl.innerHTML=`<strong>Akhir:</strong> ${timeMeta.end}`;
+  if (rtcStartEl) rtcStartEl.innerHTML=`<strong>RTC awal:</strong> ${timeMeta.rtc_start||timeMeta.start}`;
+  if (rtcEndEl) rtcEndEl.innerHTML=`<strong>RTC akhir:</strong> ${timeMeta.rtc_end||timeMeta.rtc}`;
+}
+
+function updatePanelMeta(containerId, timeMeta, rowCount, limitSeconds) {
+  const rangeEl=document.getElementById(`${containerId}_meta_range`);
+  const rtcEl=document.getElementById(`${containerId}_meta_rtc`);
+  const countEl=document.getElementById(`${containerId}_meta_count`);
+  const winEl=document.getElementById(`${containerId}_meta_window`);
+  if (winEl) winEl.innerHTML=`<strong>Window:</strong> ${limitSeconds?limitSeconds+"s":"full"} · <strong>Sample rate:</strong> ${SRATE} Hz`;
+  if (rangeEl) rangeEl.innerHTML=`<strong>Mulai:</strong> ${timeMeta.start} · <strong>Akhir:</strong> ${timeMeta.end}`;
+  if (rtcEl) rtcEl.innerHTML=`<strong>RTC awal:</strong> ${timeMeta.rtc_start||timeMeta.start} · <strong>RTC akhir:</strong> ${timeMeta.rtc_end||timeMeta.rtc}`;
+  if (countEl) countEl.innerHTML=`<strong>Data:</strong> ${Number(rowCount||0).toLocaleString()} sampel`;
+}
+
+function refreshLivePanel(containerId, rows, channels, limitSeconds, baseDate="", refreshStats=false, graphThrottleMs=420) {
+  const shownRows=getVisibleRows(rows, limitSeconds);
+  const timeMeta=getTimeMeta(shownRows);
+  const now=(window.performance&&typeof window.performance.now==="function")?window.performance.now():Date.now();
+  const lastDraw=liveUiState.lastDraw[containerId]||0;
+  const shouldDraw=(now-lastDraw)>=graphThrottleMs;
+
+  updatePanelMeta(containerId, timeMeta, shownRows.length, limitSeconds);
+
+  channels.forEach(ch=>{
+    const id=`${containerId}_${ch.code}`;
+    const g=graphRefs[id];
+    if (g && shouldDraw) updateSeisplotGraph(g, shownRows, ch, baseDate);
+    if (g) attachHover(id, ch, shownRows, ch.color);
+    const peakEl=document.querySelector(`#track-${id} .track-header span:last-child`);
+    if (peakEl){
+      const pv=shownRows.reduce((mx,r)=>Math.max(mx,Math.abs(Number(r[ch.field]??0))),0);
+      peakEl.textContent=`Peak ${ch.label} = ${fv(pv,6)} ${ch.unit||"g"}`;
+    }
+    updateTrackFooters(id, timeMeta);
+  });
+
+  if (refreshStats) {
+    const statsEl=document.getElementById(`${containerId}_stats`);
+    if (statsEl) statsEl.innerHTML=axisStatsTableHTML(shownRows);
+  }
+  if (shouldDraw) liveUiState.lastDraw[containerId]=now;
+}
+
+function renderLivePage() {
+  const el=document.getElementById("page-live");
+  if (!livePageBuilt) {
+    el.innerHTML=`
+      <div id="live-cards" class="grid grid-cols-2 md:grid-cols-5 gap-3"></div>
+      <div id="live-stalta"></div>
+      <div id="live-acc-panel"></div>
+      <div id="live-vel-panel"></div>`;
+    livePageBuilt=true;
+  }
+  updateLivePage();
+}
+
+function updateLivePage() {
+  if (currentPage!=="live") return;
+  const rows=normalizeRows(liveData);
+  const thres=Number(appCfg?.thres_on||3.0);
+
+  ensureLiveCards();
+  ensureLiveStaltaShell(thres);
+
+  // Kartu PGA/PGV/MMI/STA/LTA diupdate oleh pollLiveMetrics (200ms)
+  // Fungsi ini hanya mengurus inisialisasi panel + waveform seismogram
+  updateLivePageWaveformOnly();
+}
+
+function ensureRawTableSearch(rows) {
+  const input=document.getElementById("raw-search");
+  const tbody=document.getElementById("raw-tbody");
+  if (!input || !tbody) return;
+  const safeRows=Array.isArray(rows)?rows:[];
+  const render=(keyword="")=>{
+    const q=String(keyword||"").trim().toLowerCase();
+    const filtered=!q?safeRows:safeRows.filter(r=>{
+      const waktu=String(r.t||r.waktu||"").toLowerCase();
+      const tanggal=String(r.tanggal||"").toLowerCase();
+      const rtc=`${tanggal} ${waktu}`.trim();
+      return waktu.includes(q) || tanggal.includes(q) || rtc.includes(q);
+    });
+    const htmlRows=filtered.map((r,i)=>{
+      const ref=mmiRef(r.mmi||0);
+      const hasVel=safeRows.some(v=>Number(v.vx||0)!==0||Number(v.vy||0)!==0||Number(v.vz||0)!==0||Number(v.pgv||0)!==0);
+      const hasRaw=safeRows.some(v=>v.raw_x!==null||v.raw_y!==null||v.raw_z!==null);
+      return `<tr class="border-b border-slate-50 hover:bg-slate-50">
+        <td class="px-3 py-1 mono text-[10px] text-slate-400">${r.i||i+1}</td>
+        <td class="px-3 py-1 mono text-[11px] text-slate-700">${r.t||r.waktu||"–"}</td>
+        <td class="px-3 py-1 mono text-[11px] text-right ${Math.abs(r.x||0)>0.005?"text-blue-600 font-semibold":"text-slate-600"}">${fv(r.x)}</td>
+        <td class="px-3 py-1 mono text-[11px] text-right ${Math.abs(r.y||0)>0.005?"text-emerald-600 font-semibold":"text-slate-600"}">${fv(r.y)}</td>
+        <td class="px-3 py-1 mono text-[11px] text-right ${Math.abs((r.z||0)-1)>0.01?"text-red-500 font-semibold":"text-slate-600"}">${fv(r.z)}</td>
+        ${hasVel?`<td class="px-3 py-1 mono text-[11px] text-right text-blue-700">${fv(r.vx)}</td>
+          <td class="px-3 py-1 mono text-[11px] text-right text-emerald-700">${fv(r.vy)}</td>
+          <td class="px-3 py-1 mono text-[11px] text-right text-red-600">${fv(r.vz)}</td>
+          <td class="px-3 py-1 mono text-[11px] text-right text-slate-700 font-semibold">${fv(r.pgv)}</td>`:""}
+        ${hasRaw?`<td class="px-3 py-1 mono text-[11px] text-right text-slate-600">${iv(r.raw_x)}</td>
+          <td class="px-3 py-1 mono text-[11px] text-right text-slate-600">${iv(r.raw_y)}</td>
+          <td class="px-3 py-1 mono text-[11px] text-right text-slate-600">${iv(r.raw_z)}</td>`:""}
+        <td class="px-3 py-1 mono text-[11px] text-right text-slate-600">${fv(r.stalta,4)}</td>
+        <td class="px-3 py-1 mono text-[11px] text-right text-slate-600">${fv(r.pga)}</td>
+        <td class="px-3 py-1 text-right"><span class="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded-md text-[10px] font-bold" style="background:${ref.bg};color:${ref.fg}">${r.mmi||0}</span></td>
+      </tr>`;
+    }).join("");
+    tbody.innerHTML=htmlRows||`<tr><td colspan="20" class="px-3 py-8 text-center text-slate-400 text-[11px]">Tidak ada data yang cocok dengan waktu "${q}"</td></tr>`;
+  };
+  if (input.dataset.bound!=="1") {
+    input.dataset.bound="1";
+    input.addEventListener("input",()=>render(input.value));
+  }
+  render(input.value);
+}
+
+// ============================================================
+// RAW TABLE
+// ============================================================
+function rawTableHTML(rows) {
+  if (!rows||!rows.length) return "";
+  const hasVel=rows.some(r=>Number(r.vx||0)!==0||Number(r.vy||0)!==0||Number(r.vz||0)!==0||Number(r.pgv||0)!==0);
+  const hasRaw=rows.some(r=>r.raw_x!==null||r.raw_y!==null||r.raw_z!==null);
+  const headers=["#","Waktu","X (g)","Y (g)","Z (g)"];
+  if(hasVel) headers.push("Vx (cm/s)","Vy (cm/s)","Vz (cm/s)","PGV (cm/s)");
+  if(hasRaw) headers.push("Raw X","Raw Y","Raw Z");
+  headers.push("STA/LTA","PGA (g)","MMI");
+  const thead=headers.map((h,i)=>`<th class="px-3 py-2 mono text-[10px] font-semibold uppercase tracking-wider text-slate-400 ${i>=2?"text-right":"text-left"}">${h}</th>`).join("");
+  const tbody=rows.map((r,i)=>{
+    const ref=mmiRef(r.mmi||0);
+    return `<tr class="border-b border-slate-50 hover:bg-slate-50">
+      <td class="px-3 py-1 mono text-[10px] text-slate-400">${r.i||i+1}</td>
+      <td class="px-3 py-1 mono text-[11px] text-slate-700">${r.t||r.waktu||"–"}</td>
+      <td class="px-3 py-1 mono text-[11px] text-right ${Math.abs(r.x||0)>0.005?"text-blue-600 font-semibold":"text-slate-600"}">${fv(r.x)}</td>
+      <td class="px-3 py-1 mono text-[11px] text-right ${Math.abs(r.y||0)>0.005?"text-emerald-600 font-semibold":"text-slate-600"}">${fv(r.y)}</td>
+      <td class="px-3 py-1 mono text-[11px] text-right ${Math.abs((r.z||0)-1)>0.01?"text-red-500 font-semibold":"text-slate-600"}">${fv(r.z)}</td>
+      ${hasVel?`<td class="px-3 py-1 mono text-[11px] text-right text-blue-700">${fv(r.vx)}</td>
+        <td class="px-3 py-1 mono text-[11px] text-right text-emerald-700">${fv(r.vy)}</td>
+        <td class="px-3 py-1 mono text-[11px] text-right text-red-600">${fv(r.vz)}</td>
+        <td class="px-3 py-1 mono text-[11px] text-right text-slate-700 font-semibold">${fv(r.pgv)}</td>`:""}
+      ${hasRaw?`<td class="px-3 py-1 mono text-[11px] text-right text-slate-600">${iv(r.raw_x)}</td>
+        <td class="px-3 py-1 mono text-[11px] text-right text-slate-600">${iv(r.raw_y)}</td>
+        <td class="px-3 py-1 mono text-[11px] text-right text-slate-600">${iv(r.raw_z)}</td>`:""}
+      <td class="px-3 py-1 mono text-[11px] text-right text-slate-600">${fv(r.stalta,4)}</td>
+      <td class="px-3 py-1 mono text-[11px] text-right text-slate-600">${fv(r.pga)}</td>
+      <td class="px-3 py-1 text-right"><span class="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded-md text-[10px] font-bold" style="background:${ref.bg};color:${ref.fg}">${r.mmi||0}</span></td>
+    </tr>`;
+  }).join("");
+  return `<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+    <div class="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between flex-wrap gap-2">
+      <div>
+        <p class="text-[12px] font-semibold text-slate-700">Data Mentah Segmen</p>
+        <p class="mono text-[10px] text-slate-400 mt-0.5">${rows.length.toLocaleString()} baris</p>
+      </div>
+      <input id="raw-search" value="" placeholder="Cari waktu..." class="border border-slate-200 rounded-lg px-3 py-1.5 text-[11px] mono focus:outline-none focus:border-blue-400 w-36" />
+    </div>
+    <div class="raw-scroll"><table class="w-full text-[11px]">
+      <thead class="sticky top-0 z-10"><tr class="bg-slate-50 border-b border-slate-200">${thead}</tr></thead>
+      <tbody id="raw-tbody">${tbody}</tbody>
+    </table></div>
+  </div>`;
+}
+
+// ============================================================
+// WAVEFORM DATA PAGE
+// ============================================================
+let wdState={dates:[],hours:[],selDate:"",startTime:"",endTime:"",rangeRows:[],rangeMeta:null,tableRes:null,loading:"",loaded:false,exportHour:"",obspyReady:true};
+
+function renderWavedata() {
+  const el=document.getElementById("page-wavedata");
+  el.innerHTML=`<div id="wd-form-panel" class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+    <div class="px-4 py-3 border-b border-slate-100">
+      <p class="text-[13px] font-semibold text-slate-800">① Pilih Rentang Waktu Dinamis</p>
+      <p class="mono text-[10px] text-slate-400 mt-0.5">Pilih tanggal lalu tentukan jam mulai dan jam selesai. Sistem akan menggabungkan file archive per jam secara otomatis sesuai rentang yang dipilih.</p>
+    </div>
+    <div class="p-4 space-y-4">
+      <div class="flex flex-wrap gap-3 items-end">
+        <div><label class="block text-[11px] font-semibold text-slate-600 mb-1.5">Tanggal</label>
+          <select id="wd-date" class="border border-slate-200 rounded-lg px-3 py-2 text-[12px] mono bg-white text-slate-700 focus:outline-none focus:border-blue-400 min-w-[160px]"><option value="">– pilih –</option></select></div>
+        <div><label class="block text-[11px] font-semibold text-slate-600 mb-1.5">Jam mulai</label>
+          <input type="time" step="60" id="wd-start" class="border border-slate-200 rounded-lg px-3 py-2 text-[12px] mono bg-white text-slate-700 focus:outline-none focus:border-blue-400" /></div>
+        <div><label class="block text-[11px] font-semibold text-slate-600 mb-1.5">Jam selesai</label>
+          <input type="time" step="60" id="wd-end" class="border border-slate-200 rounded-lg px-3 py-2 text-[12px] mono bg-white text-slate-700 focus:outline-none focus:border-blue-400" /></div>
+        <button onclick="wdLoadRange()" id="wd-load-btn" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-[12px] font-semibold rounded-lg transition-all">📈 Tampilkan Rentang</button>
+      </div>
+      <div class="flex flex-wrap gap-2 items-center">
+        <span class="text-[11px] font-semibold text-slate-500">Preset cepat:</span>
+        ${[15,30,60,120,180].map(min=>`<button onclick="wdPreset(${min})" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] text-slate-600">+${min} menit</button>`).join("")}
+      </div>
+      <div class="rounded-xl border border-slate-200 bg-white p-4">
+        <div class="flex items-start justify-between gap-3 flex-wrap">
+          <p class="text-[12px] font-semibold text-slate-700">Export rentang waktu dinamis</p>
+          <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+            <p class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">ObsPy / MiniSEED</p>
+            <p id="wd-obspy-txt" class="mono text-[11px] text-slate-700 mt-1">❌ tidak tersedia</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-3 items-center mt-4">
+          <button onclick="wdDownload('csv','range')" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-[12px] font-semibold rounded-lg transition-all">⬇ Export CSV Rentang</button>
+          <button onclick="wdDownload('mseed','range')" id="wd-mseed-range-btn" class="px-4 py-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white text-[12px] font-semibold rounded-lg transition-all">⬇ Export MiniSEED Rentang</button>
+          <div class="text-[11px] text-slate-500">Rentang export: <span id="wd-export-range-txt" class="mono font-semibold">—</span></div>
+        </div>
+        <div class="mt-4 pt-4 border-t border-slate-100">
+          <p class="text-[11px] font-semibold text-slate-600 mb-2">Export per jam</p>
+          <div class="flex flex-wrap gap-3 items-end">
+            <div><label class="block text-[11px] font-semibold text-slate-600 mb-1.5">Jam export</label>
+              <select id="wd-export-hour" class="border border-slate-200 rounded-lg px-3 py-2 text-[12px] mono bg-white text-slate-700 focus:outline-none focus:border-blue-400 min-w-[120px]"><option value="">– pilih –</option></select></div>
+            <button onclick="wdDownload('csv','hour')" class="px-4 py-2 bg-slate-700 hover:bg-slate-800 disabled:opacity-40 text-white text-[12px] font-semibold rounded-lg transition-all">CSV per jam</button>
+            <button onclick="wdDownload('mseed','hour')" id="wd-mseed-hour-btn" class="px-4 py-2 bg-slate-700 hover:bg-slate-800 disabled:opacity-40 text-white text-[12px] font-semibold rounded-lg transition-all">MiniSEED per jam</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-4">
+          <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+            <p class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Jam tersedia</p>
+            <p id="wd-avail-hours" class="mono text-[12px] text-slate-700 mt-1">–</p>
+          </div>
+          <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+            <p class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Rentang dipilih</p>
+            <p id="wd-sel-range" class="mono text-[12px] text-slate-700 mt-1">–</p>
+          </div>
+          <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+            <p class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Keterangan</p>
+            <p class="text-[12px] text-slate-600 mt-1">Grafik, statistik, tabel, dan spektrum di bawah selalu mengikuti rentang waktu yang Anda tampilkan.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="wd-results"></div>`;
+
+  // Load dates
+  fetch("/api/archive/dates").then(r=>r.json()).then(d=>{
+    wdState.dates=d||[];
+    const sel=document.getElementById("wd-date");
+    if (!sel) return;
+    sel.innerHTML='<option value="">– pilih –</option>'+(d||[]).map(dt=>`<option value="${dt}">${dt}</option>`).join("");
+    if (d&&d.length){sel.value=d[0];wdState.selDate=d[0];wdLoadHours();}
+    sel.addEventListener("change",()=>{wdState.selDate=sel.value;wdLoadHours();});
+  }).catch(()=>{});
+  fetch("/api/status").then(r=>r.json()).then(s=>{
+    wdState.obspyReady=Boolean(s?.obspy);
+    const t=document.getElementById("wd-obspy-txt");
+    if(t) t.textContent=wdState.obspyReady?"✅ tersedia":"❌ tidak tersedia";
+    const mb=document.getElementById("wd-mseed-range-btn");
+    const mh=document.getElementById("wd-mseed-hour-btn");
+    if(mb) mb.disabled=!wdState.obspyReady;
+    if(mh) mh.disabled=!wdState.obspyReady;
+  }).catch(()=>{wdState.obspyReady=false;});
+
+  // wire start/end inputs
+  setTimeout(()=>{
+    const si=document.getElementById("wd-start");
+    const ei=document.getElementById("wd-end");
+    if(si) si.addEventListener("change",()=>{wdState.startTime=si.value;wdUpdateUI();});
+    if(ei) ei.addEventListener("change",()=>{wdState.endTime=ei.value;wdUpdateUI();});
+  },0);
+}
+
+function wdLoadHours() {
+  if (!wdState.selDate) return;
+  fetch(`/api/archive/hours?date=${wdState.selDate}`).then(r=>r.json()).then(h=>{
+    const safe=Array.isArray(h)?h:[];
+    wdState.hours=safe;
+    const sel=document.getElementById("wd-export-hour");
+    if(sel){sel.innerHTML='<option value="">– pilih –</option>'+safe.map((item,idx)=>{const hh=String(item.hour||"00").padStart(2,"0");return`<option value="${hh}">${hh}:00</option>`;}).join("");}
+    if(!safe.length){wdState.startTime="";wdState.endTime="";wdState.exportHour="";}
+    else{
+      const firstHour=String(safe[0].hour||"00").padStart(2,"0");
+      const lastHour=String(safe[safe.length-1].hour||"00").padStart(2,"0");
+      if(!wdState.startTime){wdState.startTime=firstHour+":00";const si=document.getElementById("wd-start");if(si)si.value=wdState.startTime;}
+      const endH=Number(lastHour)<23?String(Number(lastHour)+1).padStart(2,"0")+"00":"23:59";
+      if(!wdState.endTime){wdState.endTime=endH;const ei=document.getElementById("wd-end");if(ei)ei.value=wdState.endTime;}
+      if(sel&&safe.length){sel.value=firstHour;wdState.exportHour=firstHour;}
+    }
+    // avail hours text
+    const avail=safe.length?`${String(safe[0]?.hour||"00").padStart(2,"0")}:00 s.d. ${Number(safe[safe.length-1]?.hour||0)<23?String(Number(safe[safe.length-1]?.hour||0)+1).padStart(2,"0")+":00":"23:59"}`:"–";
+    const at=document.getElementById("wd-avail-hours");if(at)at.textContent=avail;
+    wdUpdateUI();
+  }).catch(()=>{});
+}
+
+function wdUpdateUI() {
+  const rng=document.getElementById("wd-sel-range");
+  if(rng) rng.textContent=`${wdState.startTime||"–"} s.d. ${wdState.endTime||"–"}`;
+  const ert=document.getElementById("wd-export-range-txt");
+  if(ert) ert.textContent=`${wdState.selDate||"—"} ${wdState.startTime||"—"} s.d. ${wdState.endTime||"—"}.`;
+}
+
+function parseClock(v="00:00"){const[hh="0",mm="0"]=String(v||"00:00").split(":");return(Number(hh)||0)*3600+(Number(mm)||0)*60;}
+function formatDuration(sec=0){const total=Math.max(0,Math.round(Number(sec)||0));const hh=Math.floor(total/3600);const mm=Math.floor((total%3600)/60);const ss=total%60;if(hh>0)return`${hh} jam ${mm} mnt ${ss} dtk`;if(mm>0)return`${mm} mnt ${ss} dtk`;return`${ss} dtk`;}
+
+function wdPreset(minutes) {
+  if(!wdState.startTime) return;
+  const startSec=parseClock(wdState.startTime);
+  const endSec=Math.min(23*3600+59*60,startSec+minutes*60);
+  const hh=String(Math.floor(endSec/3600)).padStart(2,"0");
+  const mm=String(Math.floor((endSec%3600)/60)).padStart(2,"0");
+  wdState.endTime=`${hh}:${mm}`;
+  const ei=document.getElementById("wd-end");if(ei)ei.value=wdState.endTime;
+  wdUpdateUI();
+}
+
+async function wdLoadRange() {
+  if(!wdState.selDate||!wdState.startTime||!wdState.endTime){alert("Pilih tanggal, jam mulai, dan jam selesai terlebih dahulu.");return;}
+  if(parseClock(wdState.endTime)<=parseClock(wdState.startTime)){alert("Jam selesai harus lebih besar dari jam mulai.");return;}
+  const btn=document.getElementById("wd-load-btn");if(btn){btn.disabled=true;btn.textContent="Loading...";}
+  wdState.loading="range";wdState.loaded=false;
+  try {
+    const [jsonRes,tableJson]=await Promise.all([
+      fetch(`/api/archive/range/json?date=${wdState.selDate}&start_time=${encodeURIComponent(wdState.startTime)}&end_time=${encodeURIComponent(wdState.endTime)}&max_points=12000`).then(r=>r.json()),
+      fetch(`/api/archive/range/table?date=${wdState.selDate}&start_time=${encodeURIComponent(wdState.startTime)}&end_time=${encodeURIComponent(wdState.endTime)}&max_rows=6000`).then(r=>r.json()),
+    ]);
+    if(jsonRes.error) throw new Error(jsonRes.error);
+    if(tableJson.error) throw new Error(tableJson.error);
+    wdState.rangeRows=normalizeRows(jsonRes.rows||[],wdState.selDate);
+    wdState.rangeMeta=jsonRes.summary||null;
+    wdState.tableRes=tableJson;
+    wdState.loaded=true;
+    wdRenderResults();
+  } catch(e){alert(`Gagal memuat rentang data: ${e.message||e}`);}
+  finally{wdState.loading="";if(btn){btn.disabled=false;btn.textContent="📈 Tampilkan Rentang";}}
+}
+
+function wdRenderResults() {
+  const el=document.getElementById("wd-results");
+  if(!el) return;
+  const rows=wdState.rangeRows;
+  const summary=wdState.tableRes?.summary||wdState.rangeMeta||{};
+  if(!wdState.loaded||!rows.length){el.innerHTML="";return;}
+  const peakPga=Number(summary?.peak_pga_g??(rows.length?Math.max(...rows.map(r=>Number(r.pga||0))):0));
+  const peakPgv=Number(summary?.peak_pgv_cm_s??(rows.length?Math.max(...rows.map(r=>Number(r.pgv||Math.hypot(r.vx||0,r.vy||0,r.vz||0)))):0));
+  const peakMmi=Number(summary?.peak_mmi??(rows.length?Math.max(...rows.map(r=>Number(r.mmi||0))):0));
+  const peakMmiPga=Number(summary?.peak_mmi_pga??(rows.length?Math.max(...rows.map(r=>Number(r.mmi_pga||0))):0));
+  const peakMmiPgv=Number(summary?.peak_mmi_pgv??(rows.length?Math.max(...rows.map(r=>Number(r.mmi_pgv||0))):0));
+  const sampleCount=Number(summary?.samples||rows.length||0);
+  const durationSec=Number(summary?.selected_duration_sec||0);
+  const filesUsed=Array.isArray(summary?.files_used)?summary.files_used:[];
+  const hoursUsed=Array.isArray(summary?.hours_used)?summary.hours_used:[];
+  const spectroBase=`/api/archive/range/spectrogram?date=${wdState.selDate}&start_time=${encodeURIComponent(wdState.startTime)}&end_time=${encodeURIComponent(wdState.endTime)}`;
+
+  // Stats table
+  const statsEntries=Object.entries({...(wdState.tableRes?.stats||{}),...(wdState.tableRes?.stats_velocity||{})});
+  const statsRows=statsEntries.map(([k,st])=>{
+    const cls={X_g:"text-blue-600",Y_g:"text-emerald-600",Z_g:"text-red-500",VX_cm_s:"text-blue-700",VY_cm_s:"text-emerald-700",VZ_cm_s:"text-red-600",PGV_cm_s:"text-slate-700"}[k]||"";
+    const lbl={X_g:"X (HHX) g",Y_g:"Y (HHY) g",Z_g:"Z (HHZ) g",VX_cm_s:"Vx (HVX) cm/s",VY_cm_s:"Vy (HVY) cm/s",VZ_cm_s:"Vz (HVZ) cm/s",PGV_cm_s:"PGV cm/s"}[k]||k;
+    return `<tr class="border-b border-slate-100">
+      <td class="px-4 py-2 font-semibold mono ${cls}">${lbl}</td>
+      <td class="px-4 py-2 text-right mono">${Number(st.min||0).toFixed(6)}</td>
+      <td class="px-4 py-2 text-right mono">${Number(st.max||0).toFixed(6)}</td>
+      <td class="px-4 py-2 text-right mono">${Number(st.avg||0).toFixed(6)}</td>
+      <td class="px-4 py-2 text-right mono">${Number(st.std||0).toFixed(6)}</td>
+      <td class="px-4 py-2 text-right mono text-slate-500">${Number(st.npts||0).toLocaleString("id-ID")}</td>
+    </tr>`;
+  }).join("");
+
+  el.innerHTML=`
+    <div id="wd-acc-panel"></div>
+    <div id="wd-vel-panel"></div>
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+      ${statCardHTML("Peak PGA",peakPga.toFixed(6),"g","blue")}
+      ${statCardHTML("Peak PGV",peakPgv.toFixed(6),"cm/s","green")}
+      ${statCardHTML("Peak MMI Final",String(peakMmi),"dual-acuan",mmiCardColor(peakMmi))}
+      ${statCardHTML("Peak MMI dari PGA",String(peakMmiPga),"berdasarkan PGA",mmiCardColor(peakMmiPga))}
+      ${statCardHTML("Peak MMI dari PGV",String(peakMmiPgv),"berdasarkan PGV",mmiCardColor(peakMmiPgv))}
+    </div>
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-100">
+        <p class="text-[13px] font-semibold text-slate-800">④ Metadata & Ringkasan Rentang</p>
+        <p class="mono text-[10px] text-slate-400 mt-0.5">Semua informasi di bawah dihitung dari rentang waktu yang sedang tampil pada grafik</p>
+      </div>
+      <div class="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+        <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"><p class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">RTC awal</p><p class="mono text-[12px] text-slate-700 mt-1">${summary?.rtc_start||"–"}</p></div>
+        <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"><p class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">RTC akhir</p><p class="mono text-[12px] text-slate-700 mt-1">${summary?.rtc_end||"–"}</p></div>
+        <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"><p class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Durasi rentang</p><p class="mono text-[12px] text-slate-700 mt-1">${formatDuration(durationSec)}</p></div>
+        <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"><p class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Jumlah sampel</p><p class="mono text-[12px] text-slate-700 mt-1">${sampleCount.toLocaleString("id-ID")} @ ${summary?.sample_rate_hz||SRATE} Hz</p></div>
+        <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 md:col-span-2"><p class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">File archive yang dipakai</p><p class="mono text-[11px] text-slate-700 mt-1 break-all">${filesUsed.length?filesUsed.join(", "):"–"}</p></div>
+        <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"><p class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Jam terpakai</p><p class="mono text-[12px] text-slate-700 mt-1">${hoursUsed.length?hoursUsed.join(", "):"–"}</p></div>
+        <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"><p class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Interpretasi</p><p class="text-[12px] text-slate-600 mt-1">Peak MMI final memakai nilai tertinggi dari acuan PGA (g) dan PGV (cm/s), sehingga ringkasan intensitas tidak meremehkan getaran yang terekam.</p></div>
+      </div>
+    </div>
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-4 py-2.5 border-b border-slate-100">
+        <p class="text-[12px] font-semibold text-slate-700">⑤ Spectrum + Spectrogram</p>
+        <p class="mono text-[10px] text-slate-400 mt-0.5">Acceleration dan velocity untuk rentang waktu yang sedang tampil</p>
+      </div>
+      <div class="p-4 space-y-4">
+        <div><p class="text-[11px] font-semibold text-slate-600 mb-2">Acceleration</p>
+          <img src="${spectroBase}&mode=acc&_=${wdState.selDate}-${wdState.startTime}-${wdState.endTime}-acc" alt="Acceleration spectrum spectrogram" class="w-full rounded-lg border border-slate-200" /></div>
+        <div><p class="text-[11px] font-semibold text-slate-600 mb-2">Velocity</p>
+          <img src="${spectroBase}&mode=vel&_=${wdState.selDate}-${wdState.startTime}-${wdState.endTime}-vel" alt="Velocity spectrum spectrogram" class="w-full rounded-lg border border-slate-200" /></div>
+      </div>
+    </div>
+    ${wdState.tableRes?`
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-4 py-2.5 border-b border-slate-100">
+        <p class="text-[12px] font-semibold text-slate-700">⑥ Statistik Rentang – acceleration & velocity</p>
+        <p class="mono text-[10px] text-slate-400 mt-0.5">${wdState.startTime}–${wdState.endTime} · ${(wdState.tableRes?.total_segment||0).toLocaleString()} sampel total</p>
+      </div>
+      <div class="overflow-x-auto"><table class="w-full text-[12px]">
+        <thead><tr class="bg-slate-50 border-b border-slate-200">
+          ${["Sumbu","Min","Max","Avg","Std","Sampel"].map((h,i)=>`<th class="px-4 py-2 mono text-[10px] font-semibold uppercase tracking-wider text-slate-400 ${i===0?"text-left":"text-right"}">${h}</th>`).join("")}
+        </tr></thead>
+        <tbody>${statsRows}</tbody>
+      </table></div>
+    </div>
+    <div id="wd-raw-table"></div>`:""}`;
+
+  buildWaveformPanel("wd-acc-panel",rows,"② Waveform Range — Acceleration",`${wdState.selDate} · ${wdState.startTime}–${wdState.endTime} · 3 sumbu acceleration (g)`,ACC_CHANNELS,null,wdState.selDate,false,false);
+  buildWaveformPanel("wd-vel-panel",rows,"③ Waveform Range — Velocity",`${wdState.selDate} · ${wdState.startTime}–${wdState.endTime} · 3 sumbu velocity (cm/s)`,VEL_CHANNELS,null,wdState.selDate,false,false);
+
+  if(wdState.tableRes) {
+    const rawRows=normalizeRows(wdState.tableRes.rows||[],wdState.selDate);
+    const rawEl=document.getElementById("wd-raw-table");
+    if(rawEl) rawEl.innerHTML=rawTableHTML(rawRows);
+    ensureRawTableSearch(rawRows);
+  }
+}
+
+async function wdFetchDownload(url) {
+  const res=await fetch(url);
+  if(!res.ok){
+    const contentType=(res.headers.get("content-type")||"").toLowerCase();
+    let msg=`HTTP ${res.status}`;
+    if(contentType.includes("application/json")){
+      try{
+        const err=await res.json();
+        msg=err?.error||err?.message||msg;
+      }catch(_){}
+    } else {
+      try{
+        const txt=(await res.text()).trim();
+        if(txt) msg=txt.slice(0,300);
+      }catch(_){}
+    }
+    throw new Error(msg);
+  }
+  const blob=await res.blob();
+  const disp=res.headers.get("content-disposition")||"";
+  const match=/filename="?([^"]+)"?/i.exec(disp);
+  const filename=match?match[1]:`ims_export.${url.includes("mseed")?"mseed":"csv"}`;
+  const blobUrl=URL.createObjectURL(blob);
+  const a=document.createElement("a");
+  a.href=blobUrl;
+  a.download=filename;
+  a.rel="noopener";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(blobUrl),1500);
+}
+
+async function wdDownload(kind,mode) {
+  if(kind==="mseed"&&!wdState.obspyReady){alert("Export MiniSEED tidak tersedia karena ObsPy belum aktif di backend.");return;}
+  let url="";
+  if(mode==="range"){
+    if(!wdState.selDate||!wdState.startTime||!wdState.endTime){alert("Pilih tanggal, jam mulai, dan jam selesai terlebih dahulu.");return;}
+    if(parseClock(wdState.endTime)<=parseClock(wdState.startTime)){alert("Jam selesai harus lebih besar dari jam mulai.");return;}
+    url=kind==="csv"?`/api/export/range/csv?date=${encodeURIComponent(wdState.selDate)}&start_time=${encodeURIComponent(wdState.startTime)}&end_time=${encodeURIComponent(wdState.endTime)}`:`/api/export/range/mseed?date=${encodeURIComponent(wdState.selDate)}&start_time=${encodeURIComponent(wdState.startTime)}&end_time=${encodeURIComponent(wdState.endTime)}`;
+  } else {
+    if(!wdState.selDate||!wdState.exportHour){alert("Pilih tanggal dan jam export terlebih dahulu.");return;}
+    url=kind==="csv"?`/api/export/csv?date=${encodeURIComponent(wdState.selDate)}&hour=${encodeURIComponent(wdState.exportHour)}`:`/api/export/mseed?date=${encodeURIComponent(wdState.selDate)}&hour=${encodeURIComponent(wdState.exportHour)}`;
+  }
+  try{
+    await wdFetchDownload(url);
+  }catch(err){
+    alert(`Export ${kind.toUpperCase()} gagal: ${err.message||err}`);
+  }
+}
+
+// ============================================================
+// EVENTS PAGE
+// ============================================================
+let evState={events:[],dateFilter:"",selectedKey:"",refreshTimer:null};
+
+function renderEvents() {
+  const el=document.getElementById("page-events");
+  el.innerHTML=`<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+    <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between flex-wrap gap-3">
+      <div>
+        <p class="text-[13px] font-semibold">Riwayat Kejadian Gempa</p>
+        <p class="text-[11px] text-slate-400 mt-0.5">Pencarian tanggal bersifat dinamis dan tabel akan refresh otomatis.</p>
+      </div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <input type="date" id="ev-date-filter" class="border border-slate-200 rounded-lg px-3 py-2 text-[12px] mono bg-white text-slate-700 focus:outline-none focus:border-blue-400" />
+        <button id="ev-reset-btn" onclick="evResetFilter()" class="hidden px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] text-slate-600">Reset</button>
+      </div>
+    </div>
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 p-4">
+      <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto"><table class="w-full text-[12px]">
+          <thead><tr class="bg-slate-50 border-b border-slate-200">
+            ${["#","Waktu","Location","PGA (g)","PGV (cm/s)","MMI","STA/LTA","Keterangan"].map((h,i)=>`<th class="px-4 py-2.5 mono text-[10px] font-semibold uppercase tracking-wider text-slate-400 ${i===3||i===4||i===6?"text-right":i===5?"text-center":"text-left"}">${h}</th>`).join("")}
+          </tr></thead>
+          <tbody id="ev-tbody"><tr><td colspan="8" class="px-4 py-10 text-center text-slate-400 text-[12px]">Memuat...</td></tr></tbody>
+        </table></div>
+      </div>
+      <div class="space-y-4">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-100">
+            <p class="text-[13px] font-semibold">Detail Event Terpilih</p>
+            <p class="text-[10px] text-slate-400 mt-0.5">Klik salah satu baris pada tabel untuk melihat detail.</p>
+          </div>
+          <div id="ev-detail" class="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <p class="text-[11px] text-slate-400 col-span-2">Pilih event untuk melihat detail.</p>
+          </div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-100">
+            <p class="text-[13px] font-semibold">📏 Skala MMI</p>
+            <p class="text-[10px] text-slate-400 mt-0.5">Referensi intensity summary</p>
+          </div>
+          <div class="divide-y divide-slate-100 overflow-y-auto" style="max-height:360px">
+            ${MMI_REF.map(m=>`<div class="flex items-center gap-3 px-4 py-3">
+              <div class="w-10 h-10 rounded-lg flex items-center justify-center font-bold text-[11px] flex-shrink-0" style="background:${m.bg};color:${m.fg}">${m.mmi}</div>
+              <div class="flex-1"><p class="text-[12px] font-semibold text-slate-700">${m.label}</p><p class="text-[10px] text-slate-400">${m.sub}</p></div>
+              <div class="mono text-[10px] text-slate-400 text-right"><div>PGA ${m.pga}</div><div class="mt-0.5">PGV ${m.pgv}</div></div>
+            </div>`).join("")}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+
+  const df=document.getElementById("ev-date-filter");
+  const rb=document.getElementById("ev-reset-btn");
+  if(df){
+    df.value=evState.dateFilter||"";
+    if(rb) rb.classList.toggle("hidden",!df.value);
+    df.addEventListener("change",()=>{evState.dateFilter=df.value;const btn=document.getElementById("ev-reset-btn");if(btn)btn.classList.toggle("hidden",!df.value);evLoad();});
+  }
+
+  if(evState.refreshTimer) clearInterval(evState.refreshTimer);
+  evLoad();
+  evState.refreshTimer=setInterval(evLoad,15000);
+}
+
+function evResetFilter(){evState.dateFilter="";const df=document.getElementById("ev-date-filter");if(df)df.value="";const rb=document.getElementById("ev-reset-btn");if(rb)rb.classList.add("hidden");evLoad();}
+
+function evLoad() {
+  const qs=evState.dateFilter?`?date=${encodeURIComponent(evState.dateFilter)}`:"";
+  fetch(`/api/events${qs}`).then(r=>r.json()).then(data=>{
+    const safe=Array.isArray(data)?data:[];
+    evState.events=safe;
+    if(!safe.length){evState.selectedKey="";}
+    else if(!evState.selectedKey||!safe.some(ev=>`${ev.waktu}-${ev.pga_g}-${ev.mmi}`===evState.selectedKey)){
+      const first=safe[0];evState.selectedKey=`${first.waktu}-${first.pga_g}-${first.mmi}`;
+    }
+    evRenderTable();
+    evRenderDetail();
+  }).catch(()=>{});
+}
+
+function evGetLocation(ev) {
+  const loc=ev?.location||{};
+  const lat=ev?.latitude??loc.latitude;
+  const lon=ev?.longitude??loc.longitude;
+  return {latitude:isFinite(Number(lat))?Number(lat):null,longitude:isFinite(Number(lon))?Number(lon):null};
+}
+function coordText(v){return v===null||v===undefined?"–":Number(v).toFixed(6);}
+
+function evRenderTable() {
+  const tbody=document.getElementById("ev-tbody");
+  if(!tbody) return;
+  if(!evState.events.length){tbody.innerHTML=`<tr><td colspan="8" class="px-4 py-10 text-center text-slate-400 text-[12px]">Belum ada kejadian gempa untuk filter ini</td></tr>`;return;}
+  tbody.innerHTML=evState.events.map((e,i)=>{
+    const ref=mmiRef(e.mmi||0);
+    const rowKey=`${e.waktu}-${e.pga_g}-${e.mmi}`;
+    const active=rowKey===evState.selectedKey;
+    const loc=evGetLocation(e);
+    return `<tr class="border-b border-slate-100 hover:bg-slate-50 cursor-pointer ${active?"bg-blue-50/70":""}" onclick="evSelectRow('${rowKey}')">
+      <td class="px-4 py-3 text-slate-400 mono text-[11px]">${i+1}</td>
+      <td class="px-4 py-3 mono text-[11px]">${e.waktu}</td>
+      <td class="px-4 py-3 mono text-[10px] text-slate-600 min-w-[150px]"><div class="leading-relaxed"><div>Lat: ${coordText(loc.latitude)}</div><div>Lon: ${coordText(loc.longitude)}</div></div></td>
+      <td class="px-4 py-3 mono text-[12px] text-right font-semibold" style="color:${ref.fg}">${Number(e.pga_g||0).toFixed(6)}</td>
+      <td class="px-4 py-3 mono text-[12px] text-right text-emerald-700 font-semibold">${Number(e.pgv_cm_s||0).toFixed(6)}</td>
+      <td class="px-4 py-3 text-center"><span class="inline-block px-2.5 py-1 rounded-lg text-[11px] font-bold" style="background:${ref.bg};color:${ref.fg}">${e.mmi||0}</span></td>
+      <td class="px-4 py-3 mono text-[12px] text-right text-amber-700 font-semibold">${e.stalta===null||e.stalta===undefined?"–":Number(e.stalta).toFixed(4)}</td>
+      <td class="px-4 py-3 text-[12px] text-slate-500">${e.mmi_label||"–"}</td>
+    </tr>`;
+  }).join("");
+}
+
+function evSelectRow(key){evState.selectedKey=key;evRenderTable();evRenderDetail();}
+
+function evRenderDetail() {
+  const el=document.getElementById("ev-detail");if(!el)return;
+  const ev=evState.events.find(e=>`${e.waktu}-${e.pga_g}-${e.mmi}`===evState.selectedKey)||evState.events[0]||null;
+  if(!ev){el.innerHTML=`<p class="text-[11px] text-slate-400 col-span-2">Pilih event untuk melihat detail.</p>`;return;}
+  const loc=evGetLocation(ev);
+  el.innerHTML=`<div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 sm:col-span-2">
+    <p class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Waktu kejadian</p>
+    <p class="mono text-[12px] text-slate-700 mt-1">${ev.waktu||"–"}</p>
+  </div>
+  ${statMiniHTML("Latitude",coordText(loc.latitude),"derajat desimal","#0f766e")}
+  ${statMiniHTML("Longitude",coordText(loc.longitude),"derajat desimal","#0369a1")}
+  ${statMiniHTML("PGA",Number(ev.pga_g||0).toFixed(6),"g","#2563eb")}
+  ${statMiniHTML("PGV",Number(ev.pgv_cm_s||0).toFixed(6),"cm/s","#059669")}
+  ${statMiniHTML("MMI Final",String(ev.mmi||0),ev.mmi_label||"–","#b45309")}
+  ${statMiniHTML("MMI PGA / PGV",`${ev.mmi_pga??"-"} / ${ev.mmi_pgv??"-"}`,"dual-acuan","#7c3aed")}
+  ${statMiniHTML("STA",ev.sta_value!==undefined&&ev.sta_value!==null?Number(ev.sta_value).toFixed(6):"–","short-term avg","#0f766e")}
+  ${statMiniHTML("LTA",ev.lta_value!==undefined&&ev.lta_value!==null?Number(ev.lta_value).toFixed(6):"–","long-term avg","#0369a1")}
+  <div class="sm:col-span-2">${statMiniHTML("Rasio STA/LTA",ev.stalta!==undefined&&ev.stalta!==null?Number(ev.stalta).toFixed(4):"–","ratio STA ÷ LTA","#d97706")}</div>`;
+}
+
+// ============================================================
+// CONFIG PAGE
+// ============================================================
+let cfgState={wsta:0.5,wlta:5.0,thres_on:3.0,thres_off:1.5,latitude:-6.2,longitude:106.816666};
+let cfgSaveStatus=null;
+
+function renderConfig() {
+  const el=document.getElementById("page-config");
+  el.innerHTML=`<div class="max-w-xl mx-auto space-y-4">
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100">
+        <p class="text-[15px] font-semibold">⚙️ Konfigurasi STA/LTA</p>
+        <p class="text-[11px] text-slate-400 mt-1">Diterapkan langsung tanpa restart sistem.</p>
+      </div>
+      <div class="px-5 py-5 space-y-5">
+        ${cfgInput("wsta","Window STA (Short-Term Average)",0.2,0.1,62,"detik")}
+        ${cfgInput("wlta","Window LTA (Long-Term Average)",10,1,100,"detik")}
+        ${cfgInput("thres_on","Threshold ON",1,1,10,"rasio STA/LTA")}
+        ${cfgInput("thres_off","Threshold OFF",0.5,0.5,5,"rasio STA/LTA")}
+        ${cfgInput("latitude","Latitude Sensor",0.000001,-90,90,"derajat desimal")}
+        ${cfgInput("longitude","Longitude Sensor",0.000001,-180,180,"derajat desimal")}
+        <div id="cfg-preview" class="bg-blue-50 border border-blue-100 rounded-lg px-4 py-3 mono text-[11px] text-blue-800 grid grid-cols-2 gap-x-4 gap-y-1"></div>
+        <div class="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+          <div>
+            <p class="text-[12px] font-semibold text-slate-700">Status penerapan</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Sesudah simpan, alert switch muncul di kanan atas.</p>
+          </div>
+          <div id="cfg-switch" class="switch-pill switch-pill-off" style="opacity:0.35"><span></span></div>
+        </div>
+        <div class="flex gap-3">
+          <button onclick="cfgSave()" class="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-[13px] font-semibold rounded-lg transition-all">💾 Simpan & Terapkan</button>
+          <button onclick="cfgRefresh()" class="px-5 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-600 text-[13px] rounded-lg transition-all">↺ Refresh</button>
+        </div>
+        <div id="cfg-status-msg" class="hidden"></div>
+      </div>
+    </div>
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100"><p class="text-[14px] font-semibold">Informasi Sistem</p></div>
+      <div class="px-5 py-4 text-[12px] space-y-2 text-slate-600">
+        <div class="flex justify-between"><span>ObsPy</span><span id="cfg-obspy" class="mono">–</span></div>
+        <div class="flex justify-between"><span>Network</span><span class="mono">${NETWORK}</span></div>
+        <div class="flex justify-between"><span>Station</span><span class="mono">${STATION}</span></div>
+        <div class="flex justify-between"><span>Location Code</span><span class="mono">${LOCATION}</span></div>
+        <div class="flex justify-between"><span>Latitude</span><span id="cfg-info-lat" class="mono">–</span></div>
+        <div class="flex justify-between"><span>Longitude</span><span id="cfg-info-lon" class="mono">–</span></div>
+        <div class="flex justify-between"><span>Sample Rate</span><span class="mono">${SRATE} Hz</span></div>
+      </div>
+    </div>
+  </div>`;
+
+  cfgRefresh();
+  cfgUpdatePreview();
+
+  // wire inputs
+  ["wsta","wlta","thres_on","thres_off","latitude","longitude"].forEach(id=>{
+    const inp=document.getElementById("cfg-inp-"+id);
+    if(inp) inp.addEventListener("input",()=>{cfgState[id]=parseFloat(inp.value)||0;cfgUpdatePreview();});
+  });
+}
+
+function cfgInput(id,label,step,min,max,desc) {
+  const val=cfgState[id]??0;
+  return `<div>
+    <label class="block text-[12px] font-semibold text-slate-600 mb-1">${label}</label>
+    <div class="flex items-center gap-3">
+      <input type="number" id="cfg-inp-${id}" step="${step}" min="${min}" max="${max}" value="${val}" class="w-28 border border-slate-200 rounded-lg px-3 py-2 mono text-[13px] focus:outline-none focus:border-blue-400" />
+      <span class="text-[12px] text-slate-400">${desc}</span>
+    </div>
+  </div>`;
+}
+
+function cfgUpdatePreview() {
+  const p=document.getElementById("cfg-preview");
+  if(!p) return;
+  p.innerHTML=`<span>WSTA: <b>${cfgState.wsta}</b> s</span><span>WLTA: <b>${cfgState.wlta}</b> s</span>
+    <span>ON: <b>${cfgState.thres_on}</b></span><span>OFF: <b>${cfgState.thres_off}</b></span>
+    <span>LAT: <b>${Number(cfgState.latitude||0).toFixed(6)}</b></span><span>LON: <b>${Number(cfgState.longitude||0).toFixed(6)}</b></span>`;
+  const il=document.getElementById("cfg-info-lat");if(il)il.textContent=Number(cfgState.latitude||0).toFixed(6);
+  const ilon=document.getElementById("cfg-info-lon");if(ilon)ilon.textContent=Number(cfgState.longitude||0).toFixed(6);
+}
+
+function cfgRefresh() {
+  fetch("/api/config").then(r=>r.json()).then(c=>{
+    Object.assign(cfgState,c);
+    Object.assign(appCfg,c);
+    ["wsta","wlta","thres_on","thres_off","latitude","longitude"].forEach(id=>{
+      const inp=document.getElementById("cfg-inp-"+id);if(inp)inp.value=cfgState[id]??0;
+    });
+    cfgUpdatePreview();
+  }).catch(()=>{});
+  fetch("/api/status").then(r=>r.json()).then(s=>{const el=document.getElementById("cfg-obspy");if(el)el.textContent=s.obspy?"✅ Tersedia":"❌ Tidak tersedia";}).catch(()=>{});
+}
+
+function cfgSetStatus(type,msg){
+  const sw=document.getElementById("cfg-switch");const sm=document.getElementById("cfg-status-msg");
+  if(sw){sw.className="switch-pill "+(type==="ok"?"switch-pill-on":"switch-pill-off");sw.style.opacity="1";}
+  if(sm){sm.className=`px-4 py-3 rounded-lg text-[12px] font-medium ${type==="ok"?"bg-emerald-50 text-emerald-700 border border-emerald-200":"bg-red-50 text-red-700 border border-red-200"}`;sm.textContent=msg;sm.classList.remove("hidden");}
+  setTimeout(()=>{if(sm)sm.classList.add("hidden");},4000);
+}
+
+async function cfgSave() {
+  const{wsta,wlta,thres_on,thres_off,latitude,longitude}=cfgState;
+  if(wsta>=wlta){const m="STA harus lebih kecil dari LTA";cfgSetStatus("err","❌ "+m);showToast("err",m);return;}
+  if(thres_off>=thres_on){const m="Threshold OFF harus lebih kecil dari ON";cfgSetStatus("err","❌ "+m);showToast("err",m);return;}
+  if(Number(latitude)<-90||Number(latitude)>90){const m="Latitude harus berada pada rentang -90 sampai 90";cfgSetStatus("err","❌ "+m);showToast("err",m);return;}
+  if(Number(longitude)<-180||Number(longitude)>180){const m="Longitude harus berada pada rentang -180 sampai 180";cfgSetStatus("err","❌ "+m);showToast("err",m);return;}
+  try{
+    const res=await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(cfgState)}).then(async r=>{const j=await r.json();return{okHttp:r.ok,...j};});
+    if(res.ok&&res.okHttp){const m="Konfigurasi STA/LTA dan location berhasil diterapkan";cfgSetStatus("ok","✅ Berhasil disimpan & diterapkan");if(res.config)Object.assign(appCfg,res.config);showToast("ok",m);}
+    else{const m=res.error||"Simpan konfigurasi gagal";cfgSetStatus("err","❌ "+m);showToast("err",m);}
+  }catch(e){const m="Koneksi ke server gagal";cfgSetStatus("err","❌ "+m);showToast("err",m);}
+}
+
+// ============================================================
+// SHUTDOWN
+// ============================================================
+async function doShutdown() {
+  if(!confirm("Shutdown Raspberry Pi?")) return;
+  await fetch("/shutdown",{method:"POST"});
+  document.body.innerHTML=`<div style="display:flex;height:100vh;align-items:center;justify-content:center;flex-direction:column;gap:16px;background:#1e3a5f;color:white;font-family:Poppins,sans-serif"><div style="font-size:48px">🌐</div><div style="font-size:20px;font-weight:600">IMS Shutting Down</div><div style="font-size:13px;opacity:.5">Tunggu ~30 detik lalu matikan saklar</div></div>`;
+}
+
+// ============================================================
+// POLLING
+// ============================================================
+
+// State terakhir dari live_metrics (untuk kartu & STA/LTA)
+let _lastMetrics = {};
+
+async function pollLiveMetrics() {
+  // Polling cepat (200ms) — hanya untuk kartu PGA/PGV/MMI/STA/LTA
+  // Endpoint ini ringan: hanya return sampel terakhir + metrics tanpa buffer besar
+  try {
+    const json = await fetch("/api/live_metrics?n=0").then(r=>r.json());
+    _lastMetrics = json;
+
+    // Update alert/gempa state
+    if (typeof json.alert_active === "boolean") gempaAlertActive = !!json.alert_active;
+    if (json.alert && Object.keys(json.alert).length) gempaAlertInfo = json.alert;
+    else if (!json.alert_active) gempaAlertInfo = {};
+    updateGempaUI();
+
+    // Update kartu dan STA/LTA bar langsung dari metrics terbaru
+    if (currentPage === "live") {
+      const thres = Number(appCfg?.thres_on || 3.0);
+      ensureLiveCards();
+      ensureLiveStaltaShell(thres);
+
+      // Gunakan nilai langsung tanpa smoothing untuk STA/LTA (harus responsif)
+      const staltaRaw = Number(json.stalta || 0);
+      const pgaRaw    = Number(json.pga || 0);
+      const pgvRaw    = Number(json.pgv || 0);
+      const mmiVal    = Number(json.mmi || 0);
+
+      // Smoothing hanya untuk PGA/PGV/MMI (visual lebih halus)
+      // STA/LTA langsung snap agar lonjakan terlihat instan
+      const smooth = updateLiveSmoothFromMetrics(pgaRaw, pgvRaw, mmiVal, staltaRaw);
+
+      const mmiLabel = json.mmi_label || mmiRef(Math.round(smooth.mmi)).label || "Tidak terasa";
+      setLiveCard("pga",    Number(smooth.pga||0).toFixed(6), "g · realtime");
+      setLiveCard("pgv",    Number(smooth.pgv||0).toFixed(6), "cm/s · realtime");
+      setLiveCard("mmi",    String(Math.max(0,Math.round(smooth.mmi))), `${mmiLabel} · realtime`);
+      setLiveCard("stalta", staltaRaw.toFixed(4), `threshold: ${thres}`);
+      setLiveCard("sensor", "ADXL345", "2g · 100 Hz");
+
+      // STA/LTA bar langsung dari nilai mentah (tanpa smoothing)
+      updateLiveStalta(staltaRaw, thres);
+    }
+  } catch(e) {}
+}
+
+// Smoothing terpisah untuk metrics fast-poll (tidak perlu ulang updateLiveSmooth penuh)
+function updateLiveSmoothFromMetrics(pgaRaw, pgvRaw, mmiRaw, staltaRaw) {
+  if (!liveUiState.hasSmooth) {
+    liveUiState.smooth = { pga:pgaRaw, pgv:pgvRaw, mmi:mmiRaw, stalta:staltaRaw };
+    liveUiState.hasSmooth = true;
+    return {...liveUiState.smooth};
+  }
+  liveUiState.smooth.pga    = smoothLiveMetric(liveUiState.smooth.pga,    pgaRaw,    {alphaRise:0.88, alphaFall:0.28, min:0, snapThreshold:4});
+  liveUiState.smooth.pgv    = smoothLiveMetric(liveUiState.smooth.pgv,    pgvRaw,    {alphaRise:0.85, alphaFall:0.25, min:0, snapThreshold:4});
+  liveUiState.smooth.mmi    = smoothLiveMetric(liveUiState.smooth.mmi,    mmiRaw,    {alphaRise:0.90, alphaFall:0.22, min:0, max:12, snapThreshold:0});
+  liveUiState.smooth.stalta = smoothLiveMetric(liveUiState.smooth.stalta, staltaRaw, {alphaRise:0.92, alphaFall:0.22, min:0, max:12, snapThreshold:3});
+  return {...liveUiState.smooth};
+}
+
+async function pollRealtime() {
+  try{
+    const json=await fetch("/api/realtime?last=3000").then(r=>r.json());
+    if(json.data&&json.data.length) liveData=json.data;
+    // Sinkronisasi alert state dari realtime jika ada
+    if (typeof json.alert_active === "boolean") gempaAlertActive = !!json.alert_active;
+    if(json.alert&&Object.keys(json.alert).length) gempaAlertInfo=json.alert;
+    else if(!json.alert_active) gempaAlertInfo={};
+    updateGempaUI();
+    // Update grafik waveform (seismogram) — tetap di pollRealtime
+    if(currentPage==="live") updateLivePageWaveformOnly();
+  }catch(e){}
+}
+
+function updateLivePageWaveformOnly() {
+  // Hanya update seismogram (SeisplotJS), bukan kartu/STA/LTA
+  // Kartu sudah diurus oleh pollLiveMetrics yang lebih cepat
+  if (currentPage !== "live") return;
+  const rows = normalizeRows(liveData);
+  if (!rows.length) return;
+
+  const accPanel = document.getElementById("live-acc-panel");
+  const velPanel = document.getElementById("live-vel-panel");
+  if (accPanel && !accPanel.hasChildNodes()) {
+    buildWaveformPanel("live-acc-panel", rows, "3-Axis Live Waveform — Acceleration",
+      `${SRATE} Hz · Window ${WIN_SEC}s · RTC DS3231 · ADXL345 2g`,
+      ACC_CHANNELS, WIN_SEC, "", true, true);
+  } else {
+    refreshLivePanel("live-acc-panel", rows, ACC_CHANNELS, WIN_SEC, "", true, 420);
+  }
+  if (velPanel && !velPanel.hasChildNodes()) {
+    buildWaveformPanel("live-vel-panel", rows, "3-Axis Live Waveform — Velocity",
+      `${SRATE} Hz · Window ${WIN_SEC}s · hasil integrasi acceleration → velocity`,
+      VEL_CHANNELS, WIN_SEC, "", true, false);
+  } else {
+    refreshLivePanel("live-vel-panel", rows, VEL_CHANNELS, WIN_SEC, "", false, 420);
+  }
+}
+
+async function pollStatus() {
+  try{
+    const s=await fetch("/api/status").then(r=>r.json());
+    appStatus=s;
+    if(s.config) Object.assign(appCfg,s.config);
+    if(typeof s.alert_active==="boolean") gempaAlertActive=!!s.alert_active;
+    if(s.alert&&Object.keys(s.alert).length) gempaAlertInfo=s.alert;
+    else if(s.alert_active===false) gempaAlertInfo={};
+    // update sidebar
+    const hw=document.getElementById("hw-badge");if(hw){hw.textContent=s.hardware?"HARDWARE":"SIMULASI";hw.className="text-[10px] font-semibold "+(s.hardware?"text-emerald-300":"text-amber-300");}
+    const up=document.getElementById("sidebar-uptime");if(up)up.textContent=s.uptime||"—";
+    const fi=document.getElementById("sidebar-file");if(fi)fi.textContent=s.file_aktif||"—";
+    updateGempaUI();
+  }catch(e){}
+}
+
+async function pollMqtt() {
+  try{
+    const res=await fetch("/api/mqtt/status").then(r=>r.json());
+    if(res&&res.mqtt){mqttStatus=res.mqtt;updateMqttBadge();}
+  }catch(e){}
+}
+
+async function pollTelegram() {
+  try{
+    const res=await fetch("/api/telegram/status").then(r=>r.json());
+    if(res&&res.telegram){telegramStatus=res.telegram;updateTelegramBadge();}
+  }catch(e){}
+}
+
+function updateMqttBadge(){
+  const b=document.getElementById("mqtt-badge");if(!b)return;
+  if(!mqttStatus.available){b.textContent="MQTT Tidak Tersedia";b.className="px-3 py-1 rounded-full text-[11px] font-semibold border text-slate-600 bg-slate-50 border-slate-200";}
+  else if(mqttStatus.connected){b.textContent="MQTT Connected";b.className="px-3 py-1 rounded-full text-[11px] font-semibold border text-emerald-700 bg-emerald-50 border-emerald-200";}
+  else{b.textContent="MQTT Terputus";b.className="px-3 py-1 rounded-full text-[11px] font-semibold border text-amber-700 bg-amber-50 border-amber-200";}
+}
+
+function updateTelegramBadge(){
+  const b=document.getElementById("telegram-badge");if(!b)return;
+  if(telegramStatus.connected){b.textContent="Telegram Connected";b.className="px-3 py-1 rounded-full text-[11px] font-semibold border text-sky-700 bg-sky-50 border-sky-200";}
+  else{b.textContent="Telegram Belum Siap";b.className="px-3 py-1 rounded-full text-[11px] font-semibold border text-amber-700 bg-amber-50 border-amber-200";}
+}
+
+function updateGempaUI() {
+  const hb=document.getElementById("gempa-header-badge");if(hb)hb.classList.toggle("hidden",!gempaAlertActive);
+  const gsb=document.getElementById("gempa-sidebar");if(gsb)gsb.classList.toggle("hidden",!gempaAlertActive);
+  if(gempaAlertActive&&gempaAlertInfo){
+    const txt=document.getElementById("gempa-sidebar-txt");
+    if(txt)txt.textContent=`MMI ${gempaAlertInfo.mmi||"—"} · PGA ${fv(gempaAlertInfo.pga)} g · PGV ${fv(gempaAlertInfo.pgv)} cm/s`;
+  }
+}
+
+// ============================================================
+// INIT
+// ============================================================
+function startApp() {
+  setPage("live");
+  renderLivePage();
+
+  // Polling cepat (200ms) — hanya metrics/kartu/STA/LTA, endpoint ringan
+  pollLiveMetrics(); setInterval(pollLiveMetrics, 200);
+
+  // Polling waveform (750ms) — buffer besar untuk seismogram SeisplotJS
+  pollRealtime(); setInterval(pollRealtime, 750);
+
+  // Status sistem, MQTT, Telegram — lebih jarang karena tidak kritis latency
+  pollStatus();   setInterval(pollStatus,   5000);
+  pollMqtt();     setInterval(pollMqtt,     3000);
+  pollTelegram(); setInterval(pollTelegram, 5000);
+}
+
+if (window.__SPJS__) { startApp(); }
+else { window.addEventListener("spjs-ready",startApp,{once:true}); }
+</script>
+</body>
+</html>
