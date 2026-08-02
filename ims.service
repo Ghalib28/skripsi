@@ -1,0 +1,16 @@
+[Unit]
+Description=IMS Seismograph (ADXL345 + Raspberry Pi 4B)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=/home/pi/IMS_ADXL345
+ExecStart=/home/pi/IMS_ADXL345/venv/bin/python3 /home/pi/IMS_ADXL345/app.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
